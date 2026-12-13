@@ -308,10 +308,10 @@ class CobarConstructionComponent(ComponentBase["CobarConstructionElement"]):
         Trees are automatically normalized to shuffle form.
         """
         if isinstance(x, CobarConstructionElement):
-            if x.parent().factory is self.factory:
+            if x.parent().factory is self.factory and x.arity() == self.arity():
                 R = self.base_ring()
                 return self.sum_of_terms((basis, R(coeff)) for basis, coeff in x)
-            raise TypeError("Element from different cobar construction")
+            raise TypeError(f"Expected element of {self}, got element of {x.parent()}.")
 
         R = self.base_ring()
 
@@ -327,7 +327,7 @@ class CobarConstructionComponent(ComponentBase["CobarConstructionElement"]):
                     )
             return self.sum_of_terms(clean_dict.items())
 
-        if isinstance(x, (int, RootedTree)):
+        if isinstance(x, RootedTree):
             clean_key = self._validate_basis_key(x)
             if clean_key is None:
                 return self.zero()
@@ -337,7 +337,14 @@ class CobarConstructionComponent(ComponentBase["CobarConstructionElement"]):
                 {key: R(coeff) for key, coeff in self._normalize_to_shuffle(clean_key)}
             )
 
-        return super()._element_constructor_(x)
+        if not isinstance(x, bool) and x in R:
+            if self._arity == 1 and x == 1:
+                return self.term(1)
+            if R(x) == R.zero():
+                return self.zero()
+            raise ValueError(f"Invalid input for {self.name} element: {x!r}")
+
+        raise TypeError(f"Invalid input for {self.name} element: {x!r}")
 
     def _from_validated_tree(self, tree):
         """Build element from a tree known to be structurally valid.

@@ -49,8 +49,8 @@ Then prefix every Python or tool command with `uv run`:
 
 ```bash
 uv run pytest
-uv run ruff check tests src
-uv run ruff format --check tests src
+uv run ruff check tests src typings
+uv run ruff format --check tests src typings
 uv run python -m compileall -q src tests
 ```
 
@@ -76,13 +76,13 @@ Do not edit:
 Run all three. They mirror CI.
 
 ```bash
-uv run ruff check tests src
-uv run ruff format --check tests src
+uv run ruff check tests src typings
+uv run ruff format --check tests src typings
 uv run python -m compileall -q src tests
 ```
 
-Ruff is configured to lint **both** `tests/` and `src/`. Linting only `src/`
-is incomplete and will fail CI.
+Ruff is configured to lint `tests/`, `src/`, and `typings/`. Linting only
+`src/` is incomplete and will fail CI.
 
 Afterwards, run the validation on the tests that are affected by the changes you made. Do not run the full test suite (which is time-expensive) unless the user specifically asks you to.
 

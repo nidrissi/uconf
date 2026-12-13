@@ -343,7 +343,9 @@ class TestBarConstructionLie:
         BLie = BarConstruction(Lie)
         B2 = BLie(2, QQ)
         B1 = BLie(1, QQ)
-        for x in B2.graded_basis(0):
+        basis = list(B2.graded_basis(1))
+        assert basis
+        for x in basis:
             for i in range(1, 3):
                 delta = BLie.infinitesimal_cocompose(x, i, 2, 1)
                 # Apply (id⊗ε): sum coeff * left * ε(right)
@@ -359,14 +361,46 @@ class TestBarConstructionLie:
         B1 = BLie(1, QQ)
         for n in [2, 3]:
             Bn = BLie(n, QQ)
-            for x in Bn.graded_basis(0):
-                delta = Bn.infinitesimal_cocompose(x, 1, 1, n)
-                # Apply (ε⊗id): sum coeff * ε(left) * right
-                result = Bn.zero()
-                for (lk, rk), c in delta:
-                    eps = BLie.counit(B1.term(lk))
-                    result += c * eps * Bn.term(rk)
-                assert result == x
+            for deg in range(1, n):
+                basis = list(Bn.graded_basis(deg))
+                assert basis
+                for x in basis:
+                    delta = BLie.infinitesimal_cocompose(x, 1, 1, n)
+                    # Apply (ε⊗id): sum coeff * ε(left) * right
+                    result = Bn.zero()
+                    for (lk, rk), c in delta:
+                        eps = BLie.counit(B1.term(lk))
+                        result += c * eps * Bn.term(rk)
+                    assert result == x
+
+    def test_bar_and_cobar_reject_foreign_and_cross_arity_elements(self):
+        """Bar/cobar constructors and cooperad maps validate ownership and arity."""
+        from sage.all import Integer
+
+        from uconf import Associative
+
+        BLie = BarConstruction(Lie)
+        BAss = BarConstruction(Associative)
+        b2 = BLie(2, QQ)(RootedTree((1,), 1, 2))
+        with pytest.raises(TypeError):
+            BLie(3, QQ)(b2)
+        with pytest.raises(TypeError):
+            BAss.counit(b2)
+        with pytest.raises(TypeError):
+            BAss.reduced(b2)
+        with pytest.raises(TypeError):
+            BAss.infinitesimal_cocompose(b2, 1, 1, 2)
+
+        Omega = CobarConstruction(CoAssociative)
+        C2 = Omega(2, QQ)
+        c2 = C2(RootedTree((1, 2), 1, 2))
+        with pytest.raises(TypeError):
+            Omega(3, QQ)(c2)
+        assert C2(0) == C2.zero()
+        assert C2(Integer(0)) == C2.zero()
+        assert C2(QQ(0)) == C2.zero()
+        with pytest.raises(TypeError):
+            C2((1, 2))
 
     def test_bar_lie_counit_axiom_trivial(self):
         """Counit axiom at arity 1: Δ^{1;1,1}(η) = η ⊗ η."""

@@ -126,9 +126,68 @@ def test_planar_operad_protocol(operad: Operad, r: int) -> None:
 def test_dual_components_reuse_primal_modules() -> None:
     """The dual models are cooperads built on the primal graded modules."""
     assert isinstance(CoAssociative(3, QQ), Associative.Component)
+    assert isinstance(CoCommutative(3, QQ), Commutative.Component)
     assert isinstance(SurjectionDual(3, QQ), Surjection.Component)
     assert CoAssociative(3, QQ) is not Associative(3, QQ)
     assert CoAssociative(3, QQ).factory is CoAssociative
+    assert CoCommutative(3, QQ) is not Commutative(3, QQ)
+    assert CoCommutative(3, QQ).factory is CoCommutative
+
+
+@pytest.mark.parametrize(
+    "shift, sequence", [(ShiftedOperad, Associative), (ShiftedCooperad, CoAssociative)]
+)
+def test_nested_shift_accepts_its_immediate_base(shift, sequence) -> None:
+    inner = shift(sequence, 1)
+    outer = shift(inner, 2)(2, QQ)
+    x = inner(2, QQ)((1, 2))
+    assert outer(x).base_element() == x
+    with pytest.raises(TypeError):
+        outer(inner(3, QQ)((1, 2, 3)))
+    with pytest.raises(TypeError):
+        outer(shift(sequence, 2)(2, QQ)((1, 2)))
+
+
+def test_wrapper_constructors_and_cooperad_maps_check_ownership() -> None:
+    """Wrappers reject elements from different wrapper instances or arities."""
+    from uconf.core.trees import RootedTree
+
+    h1 = HadamardProduct(Lie, Surjection)
+    h2 = HadamardProduct(Surjection, Lie)
+    hx = h1(2, QQ)(((1,), (1, 2)))
+    with pytest.raises(TypeError):
+        h2(2, QQ)(hx)
+    with pytest.raises(TypeError):
+        h1(3, QQ)(hx)
+
+    s1 = ShiftedOperad(Lie, 1)
+    s2 = ShiftedOperad(Surjection, 1)
+    sx = s2(2, QQ)((1, 2))
+    with pytest.raises(TypeError):
+        s1(2, QQ)(sx)
+    with pytest.raises(TypeError):
+        s2(3, QQ)(sx)
+
+    sc1 = ShiftedCooperad(CoAssociative, 1)
+    sc2 = ShiftedCooperad(CoAssociative, 2)
+    scx = sc2(2, QQ)((1, 2))
+    with pytest.raises(TypeError):
+        sc1(2, QQ)(scx)
+    with pytest.raises(TypeError):
+        sc2(3, QQ)(scx)
+    with pytest.raises(TypeError):
+        sc1.counit(scx)
+    with pytest.raises(TypeError):
+        sc1.reduced(scx)
+    with pytest.raises(TypeError):
+        sc1.infinitesimal_cocompose(scx, 1, 1, 2)
+
+    # Shifted wrappers forward non-tuple basis keys (e.g. RootedTree) to base parent.
+    shifted_bar = ShiftedCooperad(BarConstruction(Lie), 1)
+    tree = RootedTree((1,), 1, 2)
+    elem = shifted_bar(2, QQ)(tree)
+    assert elem.parent() is shifted_bar(2, QQ)
+    assert list(elem.support()) == [tree]
 
 
 # ---------------------------------------------------------------------------

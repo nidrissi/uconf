@@ -264,21 +264,55 @@ class TestSampleOperadBasis:
         assert elem.degree() == degree
 
     @pytest.mark.parametrize(
-        "operad", [Surjection, ShiftedOperad(Surjection, 0), HadamardProduct(Lie, Surjection)]
+        "operad, degree",
+        [
+            (Surjection, 2),
+            (ShiftedOperad(Surjection, 0), 2),
+            (ShiftedOperad(Surjection, -1), 0),
+            (HadamardProduct(Lie, Surjection), 2),
+        ],
     )
     @pytest.mark.parametrize("cached", [False, True])
-    def test_sphere_filter(self, operad, cached, rng):
+    def test_sphere_filter(self, operad, degree, cached, rng):
         parent = operad(3, QQ)
         parent.graded_basis.clear_cache()
         if cached:
-            parent.graded_basis(2)
-        elems = sample_operad_basis(operad, 3, 2, 50, QQ, rng, sphere_nontrivial=True, sphere_dim=1)
+            parent.graded_basis(degree)
+        elems = sample_operad_basis(
+            operad, 3, degree, 50, QQ, rng, sphere_nontrivial=True, sphere_dim=1
+        )
         assert elems
         for elem in elems:
             assert elem.parent() is parent
+            assert elem.degree() == degree
             key = next(iter(elem.support()))
             surjection_key = key[1] if isinstance(operad, HadamardProduct) else key
             assert _extract_concatenated_permutations(surjection_key, 3, 1) is not None
+
+    def test_free_algebra_sphere_filter_returns_planar_keys(self, rng):
+        from sage.all import CombinatorialFreeModule, GradedModulesWithBasis
+
+        from uconf.algebraic.free_algebra import FreeOperadAlgebra
+
+        inner = CombinatorialFreeModule(QQ, ["x"], category=GradedModulesWithBasis(QQ))
+        inner.degree_on_basis = lambda _k: 2
+        inner.boundary = lambda _a: inner.zero()
+        inner.connectivity = 2
+        inner.basis_iter = lambda d: iter([inner.term("x")]) if d == 2 else iter(())
+        free_mod = FreeOperadAlgebra(Surjection, inner).module
+        comp2 = Surjection(2, QQ)
+        found = 0
+        for _ in range(30):
+            elem = sampling.random_free_algebra_element(
+                free_mod, 6, rng, sphere_nontrivial=True, sphere_dim=2
+            )
+            if elem is None:
+                continue
+            found += 1
+            for p_key, _m_tuple in elem.support():
+                if len(set(p_key)) == 2:
+                    assert comp2(p_key).is_planar()
+        assert found > 0
 
 
 @pytest.mark.parametrize("as_component", [False, True])
@@ -537,6 +571,23 @@ class TestRandomCobarElement:
 
 
 class TestRandomFreeAlgebraElement:
+    @pytest.mark.parametrize(
+        "operad, weight", [(Surjection, 2), (HadamardProduct(Lie, Surjection), 3)]
+    )
+    def test_filtered_samples_are_basis_vectors(self, operad, weight):
+        """A sampled corolla may expand to a scalar multiple or a sum of basis vectors."""
+        from uconf.algebraic.configuration import TrivialModule
+        from uconf.algebraic.free_algebra import FreeAlgebraModule
+
+        mod = FreeAlgebraModule(operad, TrivialModule(1, QQ))
+        degree = weight + (weight - 1)
+        samples = sample_basis(
+            mod, degree, 12, Random(42), weight=weight, sphere_nontrivial=True, sphere_dim=1
+        )
+        basis = list(mod.basis_weight_iter(degree, weight))
+        assert samples
+        assert all(elem in basis for elem in samples)
+
     @pytest.mark.parametrize("weight", [1, 2])
     def test_with_weight(self, weight, rng):
         from uconf.algebraic.configuration import _build_layers
@@ -559,6 +610,19 @@ class TestRandomFreeAlgebraElement:
 
 
 class TestRandomCofreeCoalgebraElement:
+    def test_filtered_samples_are_basis_vectors(self):
+        from uconf import CoAssociative
+        from uconf.algebraic.cofree_coalgebra import CofreeCoalgebraModule
+        from uconf.algebraic.configuration import TrivialModule
+
+        mod = CofreeCoalgebraModule(CoAssociative, TrivialModule(1, QQ))
+        samples = sample_basis(
+            mod, 2, 12, Random(42), weight=2, sphere_nontrivial=True, sphere_dim=1
+        )
+        # There is a single basis vector in this slice.
+        assert len(samples) == 1
+        assert samples == list(mod.basis_weight_iter(2, 2))
+
     def test_basic(self, rng):
         from uconf.algebraic.cofree_coalgebra import CofreeCoalgebraModule
         from uconf.algebraic.configuration import TrivialModule
@@ -647,6 +711,17 @@ class TestSampleBasisDispatch:
 
 
 class TestRandomTreeModuleElement:
+    def test_sequence_keyword_aliases(self):
+        from uconf.algebraic.configuration import TrivialModule
+        from uconf.algebraic.tree_module import TreeModule
+
+        inner = TrivialModule(1, QQ)
+        tm = TreeModule(Surjection, inner, name="TestTM")
+        assert TreeModule(symmetric_sequence=Surjection, inner_module=inner, name="TestTM") is tm
+        assert (
+            TreeModule(symmetric_sequence_cls=Surjection, inner_module=inner, name="TestTM") is tm
+        )
+
     def test_basic(self, rng):
         from uconf.algebraic.configuration import TrivialModule
         from uconf.algebraic.tree_module import TreeModule

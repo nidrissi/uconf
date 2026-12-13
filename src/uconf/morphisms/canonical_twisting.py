@@ -99,7 +99,7 @@ def canonical_projection(operad: Operad) -> TwistingMorphism:
         cooperad=bar_P,
         operad=operad,
         morphism_fn=_projection_fn,
-        name=f"π: B({getattr(operad, 'name', '?')}) → {getattr(operad, 'name', '?')}",
+        name=f"π: B({operad.name}) → {operad.name}",
     )
 
 
@@ -149,5 +149,5 @@ def canonical_inclusion(cooperad: Cooperad) -> TwistingMorphism:
         cooperad=cooperad,
         operad=cobar_C,
         morphism_fn=_inclusion_fn,
-        name=f"ι: {getattr(cooperad, 'name', '?')} → Ω({getattr(cooperad, 'name', '?')})",
+        name=f"ι: {cooperad.name} → Ω({cooperad.name})",
     )

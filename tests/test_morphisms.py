@@ -270,6 +270,24 @@ class TestPullbackAlgebra:
         result = ass_alg.boundary(a)
         assert not result
 
+    def test_pullback_cache_distinguishes_arities(self, trivial_com_algebra):
+        """Com(n) has identical term tuples in all positive arities."""
+        calls = []
+
+        def identity(p):
+            calls.append(p.arity())
+            return p
+
+        pullback = PullbackAlgebra(
+            OperadMorphism(Commutative, Commutative, identity), trivial_com_algebra
+        )
+        a = trivial_com_algebra.module(())
+        for n in (2, 3):
+            p = Commutative(n, QQ)(())
+            assert pullback.act(p, [a] * n) == a
+            assert pullback._act_on_basis_inputs(tuple(p), ((),) * n) == a
+        assert calls == [2, 3]
+
     def test_pullback_basis_action_cache_reuses_morphism_and_action(self):
         """Repeated basis-input actions should hit the pullback cache."""
         counts = {"morphism": 0, "action": 0}

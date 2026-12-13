@@ -307,14 +307,14 @@ def _hadamard_feasibility(
             return _is_basis_feasible(
                 right,
                 degree - surj_deg,
-                sphere_nontrivial=False,
+                sphere_nontrivial=True,
                 sphere_dim=sphere_dim,
             )
         if right.factory is Surjection:
             return _is_basis_feasible(
                 left,
                 degree - surj_deg,
-                sphere_nontrivial=False,
+                sphere_nontrivial=True,
                 sphere_dim=sphere_dim,
             )
 
@@ -351,7 +351,7 @@ def _algebraic_module_feasibility(
         S = parent._cooperad
         vertex_shift = 0
     elif isinstance(parent, TreeModule):
-        S = parent._symmetric_sequence_cls
+        S = parent._symmetric_sequence
         vertex_shift = int(getattr(parent, "_vertex_degree_shift", 0))
     else:
         return True
@@ -1565,6 +1565,12 @@ def _random_m_tuple(
     return tuple(result)
 
 
+def _sample_corolla_term(parent, key, rng: Random):
+    """Pick a basis vector from the support of a possibly multi-term corolla."""
+    basis_key = _reservoir_sample_keys(iter(parent(key).support()), rng)
+    return parent.term(basis_key) if basis_key is not None else None
+
+
 def random_free_algebra_element(
     parent,
     degree: int,
@@ -1657,7 +1663,8 @@ def random_free_algebra_element(
         # construction-aware sampling that propagates the sphere filter.
         comp_n = P(n, R)
         planar_iter = getattr(comp_n, "planar_basis_iter", None)
-        if planar_iter is not None and not sphere_nontrivial:  # use fast planar path
+        used_planar_iter = planar_iter is not None and not sphere_nontrivial
+        if used_planar_iter:  # use fast planar path
             p_elem = _random_from_planar_iter(comp_n, p_deg, rng)
         else:
             p_elem = _random_operad_element(
@@ -1680,7 +1687,11 @@ def random_free_algebra_element(
         if m_tuple is None:
             continue
 
-        return parent.term((p_key, m_tuple))
+        if used_planar_iter:
+            return parent.term((p_key, m_tuple))
+        elem = _sample_corolla_term(parent, (p_key, m_tuple), rng)
+        if elem is not None:
+            return elem
 
     return None
 
@@ -1791,7 +1802,8 @@ def random_cofree_coalgebra_element(
         # When sphere_nontrivial is True, bypass planar_basis_iter and use
         # construction-aware sampling that propagates the sphere filter.
         planar_iter = getattr(comp_n, "planar_basis_iter", None)
-        if planar_iter is not None and not sphere_nontrivial:  # use fast planar path
+        used_planar_iter = planar_iter is not None and not sphere_nontrivial
+        if used_planar_iter:  # use fast planar path
             c_elem = _random_from_planar_iter(comp_n, c_deg, rng)
         else:
             c_elem = _random_operad_element(
@@ -1813,7 +1825,11 @@ def random_cofree_coalgebra_element(
         if m_tuple is None:
             continue
 
-        return parent.term((c_key, m_tuple))
+        if used_planar_iter:
+            return parent.term((c_key, m_tuple))
+        elem = _sample_corolla_term(parent, (c_key, m_tuple), rng)
+        if elem is not None:
+            return elem
 
     return None
 
@@ -1861,7 +1877,7 @@ def random_tree_module_element(
     ):
         return None
 
-    S = parent._symmetric_sequence_cls
+    S = parent._symmetric_sequence
     M = parent._inner_module
     R = parent.base_ring()
     vertex_shift = parent._vertex_degree_shift

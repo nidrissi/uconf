@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Iterator
 from itertools import combinations, pairwise, permutations
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sage.all import (
     Family,
@@ -116,7 +116,7 @@ class BarrattEcclesComponent(ComponentBase["BarrattEcclesElement"]):
 
     def _validate_basis_key(
         self, basis_tuple: tuple | list, keep_dupes=False
-    ) -> tuple[SymmetricGroup] | None:
+    ) -> tuple[Any, ...] | None:
         """Validate a basis tuple and coerce entries to elements of ``S_n``.
 
         Entries are read with Sage's :class:`SymmetricGroup` conventions:

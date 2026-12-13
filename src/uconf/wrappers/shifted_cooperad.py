@@ -91,11 +91,14 @@ class ShiftedCooperadComponent(ComponentBase["ShiftedCooperadElement"]):
         return self._base_parent._validate_basis_key(basis_key)
 
     def _element_constructor_(self, x) -> ShiftedCooperadElement:
-        if isinstance(x, ShiftedCooperadElement):
-            return self.from_base(x.base_element())
+        # The immediate base of a nested shift is itself a shifted cooperad.
         if hasattr(x, "parent") and x.parent() is self._base_parent:
             return self.from_base(x)
-        return super()._element_constructor_(x)
+        if isinstance(x, ShiftedCooperadElement):
+            if x.parent().factory is not self.factory or x.arity() != self.arity():
+                raise TypeError(f"Expected element of {self}, got element of {x.parent()}.")
+            return self.from_base(x.base_element())
+        return self.from_base(self._base_parent(x))
 
     def _boundary_on_basis(self, basis_element):
         R = self.base_ring()
@@ -110,6 +113,14 @@ class ShiftedCooperadComponent(ComponentBase["ShiftedCooperadElement"]):
         R = self.base_ring()
         if element.parent() is self._base_parent:
             return self.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
+        if (
+            element.parent().factory is not self._base_parent.factory
+            or element.arity() != self._arity
+        ):
+            raise TypeError(
+                f"Expected element of {self._base_parent.factory} in arity {self._arity}, "
+                f"got element of {element.parent()}."
+            )
         base_coerced = self._base_parent.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
         return self.sum_of_terms((basis, coeff) for basis, coeff in base_coerced)
 
@@ -153,7 +164,7 @@ class ShiftedCooperad(Cooperad[ShiftedCooperadComponent]):
 
     For a cooperad ``C`` and integer shift ``d``, the arity-``n`` component is
     shifted by ``d (n - 1)``. Differential and symmetric action use the same
-    transport/sign rules as :class:`uconf.shifted_operad.ShiftedOperad`.
+    transport/sign rules as :class:`uconf.wrappers.shifted_operad.ShiftedOperad`.
     """
 
     Component = ShiftedCooperadComponent
@@ -171,20 +182,26 @@ class ShiftedCooperad(Cooperad[ShiftedCooperadComponent]):
         """Return the basis key of the counit generator in arity ``1``."""
         return self.cooperad.unit_key()
 
-    def counit(self, x: ShiftedCooperadElement):
+    def _check_element(self, x: ShiftedCooperadElement) -> ShiftedCooperadComponent:
         parent = x.parent()
+        if parent.factory is not self:
+            raise TypeError(f"Expected element of {self}, got element of {parent.factory}.")
+        return parent
+
+    def counit(self, x: ShiftedCooperadElement):
+        parent = self._check_element(x)
         R = parent.base_ring()
         base_x = parent.base_parent().sum_of_terms((basis, R(coeff)) for basis, coeff in x)
         return self.cooperad.counit(base_x)
 
     def reduced(self, x: ShiftedCooperadElement) -> ShiftedCooperadElement:
-        parent = x.parent()
+        parent = self._check_element(x)
         R = parent.base_ring()
         base_x = parent.base_parent().sum_of_terms((basis, R(coeff)) for basis, coeff in x)
         return parent.from_base(self.cooperad.reduced(base_x))
 
     def infinitesimal_cocompose(self, x: ShiftedCooperadElement, i: int, m: int, n: int):
-        parent = x.parent()
+        parent = self._check_element(x)
         left_parent = self(m, parent.base_ring())
         right_parent = self(n, parent.base_ring())
         target = tensor([left_parent, right_parent])

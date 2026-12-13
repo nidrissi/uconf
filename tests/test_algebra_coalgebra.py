@@ -12,16 +12,18 @@ import itertools
 import pytest
 from sage.all import GF, QQ, CombinatorialFreeModule, GradedModulesWithBasis, tensor
 
-from uconf import Associative, CoAssociative, Commutative, Lie
+from uconf import Associative, CoAssociative, Commutative, Lie, ShiftedOperad
 from uconf.algebraic.algebra import OperadAlgebra
 from uconf.algebraic.coalgebra import CooperadCoalgebra
 from uconf.algebraic.free_algebra import FreeOperadAlgebra
+from uconf.algebraic.pullback_algebra import PullbackAlgebra
 from uconf.constructions.bar_algebra import BarAlgebra
 from uconf.constructions.bar_construction import BarConstruction
 from uconf.constructions.cobar_coalgebra import CobarCoalgebra
 from uconf.constructions.cobar_construction import CobarConstruction
 from uconf.core.trees import RootedTree
 from uconf.morphisms.canonical_twisting import canonical_inclusion, canonical_projection
+from uconf.morphisms.classical import ass_to_com
 
 # ===========================================================================
 # Helpers: build simple algebra modules
@@ -168,6 +170,33 @@ class TestOperadAlgebra:
         assert isinstance(p, Associative.Element)
         with pytest.raises(TypeError, match="p_element"):
             trivial_ass_algebra.act(p, [trivial_ass_algebra.module(())])
+
+    def test_act_rejects_other_wrapper_instance(self, R):
+        """Distinct wrapper instances share an Element class but differ in factory."""
+        mod = TrivialModule(0, R)
+        shifted_1 = ShiftedOperad(Lie, 1)
+        shifted_2 = ShiftedOperad(Lie, 2)
+        alg = OperadAlgebra(mod, shifted_1, lambda _p, _xs: mod.zero())
+        p = shifted_2(2, R)((1,))
+        assert isinstance(p, shifted_1.Element)
+        with pytest.raises(TypeError, match="p_element"):
+            alg.act(p, [mod(()), mod(())])
+
+    def test_pullback_act_validates_owner_and_handles_zero_arities(self, R):
+        """PullbackAlgebra validates operad ownership and avoids zero-key cache collisions."""
+        mod = TrivialModule(0, R)
+        a = mod(())
+        com_alg = OperadAlgebra(mod, Commutative, lambda _p, _xs: a)
+        pullback = PullbackAlgebra(ass_to_com, com_alg)
+
+        with pytest.raises(TypeError, match="p_element"):
+            pullback.act(CoAssociative(2, R)((1, 2)), [a, a])
+        with pytest.raises(ValueError, match="Expected 2"):
+            pullback.act(Associative(2, R)((1, 2)), [a])
+
+        # Zero elements of different arities must not collide on () in _morphism_cache.
+        assert pullback.act(Associative(2, R).zero(), [a, a]) == mod.zero()
+        assert pullback.act(Associative(3, R).zero(), [a, a, a]) == mod.zero()
 
     def test_boundary_zero(self, trivial_ass_algebra):
         """Boundary of algebra element is 0 (Commutative module has zero differential)."""

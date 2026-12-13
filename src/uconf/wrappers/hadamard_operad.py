@@ -156,8 +156,10 @@ class HadamardProductComponent(QuasiPlanarMixin["HadamardProductElement"]):
 
     def _element_constructor_(self, x) -> HadamardProductElement:
         if isinstance(x, HadamardProductElement):
-            R = self.base_ring()
-            return self.sum_of_terms((basis, R(coeff)) for basis, coeff in x)
+            if x.parent().factory is self.factory and x.arity() == self.arity():
+                R = self.base_ring()
+                return self.sum_of_terms((basis, R(coeff)) for basis, coeff in x)
+            raise TypeError(f"Expected element of {self}, got element of {x.parent()}.")
         return super()._element_constructor_(x)
 
     def _boundary_on_basis(self, basis_element):

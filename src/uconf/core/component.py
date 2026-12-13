@@ -109,11 +109,12 @@ class SymmetricSequence[C: ComponentBase[Any]](UniqueRepresentation):
 
     @staticmethod
     def __classcall__(sequence_type: type[SymmetricSequence], *args: Any, **kwargs: Any):
-        """Give positional and keyword calls the same Sage cache key."""
-        if kwargs:
+        """Give positional, keyword, and defaulted calls the same Sage cache key."""
+        if sequence_type.__init__ is not object.__init__:
             # UniqueRepresentation caches the arguments as passed. Bind them
-            # to the concrete constructor, then drop the placeholder for self.
+            # to the concrete constructor, apply defaults, then drop self.
             bound = signature(sequence_type.__init__).bind(None, *args, **kwargs)
+            bound.apply_defaults()
             args, kwargs = bound.args[1:], bound.kwargs
         return UniqueRepresentation.__classcall__(sequence_type, *args, **kwargs)
 

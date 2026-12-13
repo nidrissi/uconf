@@ -19,11 +19,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any, Protocol, TypeVar
 
-from uconf.core.component import ElementBase
 from uconf.core.cooperad import Cooperad
 
 CoalgebraElementType = TypeVar("CoalgebraElementType")
-CooperadElementType = TypeVar("CooperadElementType", bound=ElementBase[Any])
 CoactionValueType_co = TypeVar(
     "CoactionValueType_co",
     bound=Iterable[tuple[tuple[object, ...], object]],

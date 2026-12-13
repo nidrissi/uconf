@@ -420,7 +420,7 @@ class BarAlgebraModule(CofreeCoalgebraModule):
                 if self._split_left_key_is_canonical(m, c_L_key):
                     # ``_iter_all_splits`` returns ``c_L_key`` with the
                     # order-preserving relabeling described in
-                    # ``BarConstruction._iter_all_splits``.  For the common
+                    # ``BarConstructionComponent._iter_all_splits``.  For the common
                     # case where that key is already the stored planar basis
                     # representative with coefficient 1 (equivalently: its
                     # planarization is just ``c_L_key ⊗ id``), skip a second

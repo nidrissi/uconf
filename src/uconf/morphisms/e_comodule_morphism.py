@@ -290,7 +290,11 @@ def _nu_on_planar(
     _n_for_cache = n  # capture for use inside nested closures
     be_id = id(be_component)
 
-    def make_cooperad_factor(pl_elem, sigma_prod=None, sigma_prod_tuple=None):
+    def make_cooperad_factor(
+        pl_elem,
+        sigma_prod=None,
+        sigma_prod_tuple: tuple[int, ...] | None = None,
+    ):
         """Build the cooperad factor for the formula.
 
         For k=0 (no permutations applied), returns the element as-is.
@@ -298,8 +302,11 @@ def _nu_on_planar(
         cooperad element via the S_n action: c ↦ c·σ_prod.
         """
         if sigma_prod is not None and sigma_prod != identity_n:
+            resolved_tuple = (
+                _sigma_as_tuple(sigma_prod) if sigma_prod_tuple is None else sigma_prod_tuple
+            )
             elem_key = _element_cache_key(pl_elem)
-            cache_key = (elem_key, sigma_prod_tuple)
+            cache_key = (elem_key, resolved_tuple)
             cached = cooperad_factor_cache.get(cache_key)
             if cached is not None:
                 return cached
@@ -307,7 +314,7 @@ def _nu_on_planar(
                 cooperad_component,
                 pl_elem,
                 sigma_prod,
-                sigma_prod_tuple,
+                resolved_tuple,
             )
             cooperad_factor_cache[cache_key] = coop_factor
             return coop_factor

@@ -408,10 +408,10 @@ class BarConstructionComponent(QuasiPlanarMixin["BarConstructionElement"]):
         at vertices with symmetric decorations.
         """
         if isinstance(x, BarConstructionElement):
-            if x.parent().factory is self.factory:
+            if x.parent().factory is self.factory and x.arity() == self.arity():
                 R = self.base_ring()
                 return self.sum_of_terms((basis, R(coeff)) for basis, coeff in x)
-            raise TypeError("Element from different bar construction")
+            raise TypeError(f"Expected element of {self}, got element of {x.parent()}.")
 
         R = self.base_ring()
 
@@ -896,6 +896,12 @@ class BarConstruction(Cooperad[BarConstructionComponent]):
         # We store k here as a reference value derived from the underlying operad.
         self.connectivity = operad.connectivity
 
+    def _check_element(self, x: BarConstructionElement) -> BarConstructionComponent:
+        parent = x.parent()
+        if parent.factory is not self:
+            raise TypeError(f"Expected element of {self}, got element of {parent.factory}.")
+        return parent
+
     def counit(self, x: BarConstructionElement):
         """Cooperadic counit: extracts coefficient of the 'unit' tree.
 
@@ -903,11 +909,12 @@ class BarConstruction(Cooperad[BarConstructionComponent]):
         tree (basis key = 1) and returns its coefficient.
         For arity ≠ 1, the counit is always 0.
         """
+        parent = self._check_element(x)
         if x.arity() != 1:
-            return x.parent().base_ring().zero()
+            return parent.base_ring().zero()
         # The single-leaf tree has basis key = 1 (an integer, not a tuple)
         # Get the coefficient from the element using dict-style access
-        return x[1] if 1 in x.support() else x.parent().base_ring().zero()
+        return x[1] if 1 in x.support() else parent.base_ring().zero()
 
     def reduced(self, x: BarConstructionElement) -> BarConstructionElement:
         """Project to reduced part (kills counit component).
@@ -915,6 +922,7 @@ class BarConstruction(Cooperad[BarConstructionComponent]):
         For arity 1, removes the coefficient of the single-leaf tree.
         For other arities, returns x unchanged.
         """
+        parent = self._check_element(x)
         if x.arity() != 1:
             return x
         # Remove the single-leaf (basis key = 1) component
@@ -923,14 +931,14 @@ class BarConstruction(Cooperad[BarConstructionComponent]):
         coeff = x[1]
         if coeff == 0:
             return x
-        return x - coeff * x.parent()(1)
+        return x - coeff * parent(1)
 
     def infinitesimal_cocompose(self, x: BarConstructionElement, i: int, m: int, n: int):
         """Partial cocomposition dual to free operad composition.
 
         See :meth:`BarConstructionComponent._infinitesimal_cocompose`.
         """
-        return x.parent()._infinitesimal_cocompose(x, i, m, n)
+        return self._check_element(x)._infinitesimal_cocompose(x, i, m, n)
 
     def counit_element(self, base_ring) -> BarConstructionElement:
         """Return the counit element (single leaf tree in arity 1).

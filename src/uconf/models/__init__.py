@@ -1,4 +1,4 @@
-"""Canonical operad/cooperad and simplicial model classes."""
+"""Canonical operad/cooperad models and simplicial chain/cochain classes."""
 
 from __future__ import annotations
 

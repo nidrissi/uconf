@@ -132,11 +132,14 @@ class ShiftedOperadComponent(ComponentBase["ShiftedOperadElement"]):
         return self._base_parent._validate_basis_key(basis_key)
 
     def _element_constructor_(self, x) -> ShiftedOperadElement:
-        if isinstance(x, ShiftedOperadElement):
-            return self.from_base(x.base_element())
+        # The immediate base of a nested shift is itself a shifted operad.
         if hasattr(x, "parent") and x.parent() is self._base_parent:
             return self.from_base(x)
-        return super()._element_constructor_(x)
+        if isinstance(x, ShiftedOperadElement):
+            if x.parent().factory is not self.factory or x.arity() != self.arity():
+                raise TypeError(f"Expected element of {self}, got element of {x.parent()}.")
+            return self.from_base(x.base_element())
+        return self.from_base(self._base_parent(x))
 
     def _boundary_on_basis(self, basis_element):
         R = self.base_ring()
@@ -174,11 +177,16 @@ class ShiftedOperadComponent(ComponentBase["ShiftedOperadElement"]):
         R = self.base_ring()
         if element.parent() is self._base_parent:
             return self.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
-        else:
-            base_coerced = self._base_parent.sum_of_terms(
-                (basis, R(coeff)) for basis, coeff in element
+        if (
+            element.parent().factory is not self._base_parent.factory
+            or element.arity() != self._arity
+        ):
+            raise TypeError(
+                f"Expected element of {self._base_parent.factory} in arity {self._arity}, "
+                f"got element of {element.parent()}."
             )
-            return self.sum_of_terms((basis, coeff) for basis, coeff in base_coerced)
+        base_coerced = self._base_parent.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
+        return self.sum_of_terms((basis, coeff) for basis, coeff in base_coerced)
 
     def degree_on_basis(self, basis_element) -> int:
         if isinstance(basis_element, ShiftedOperadElement):
@@ -280,4 +288,4 @@ class ShiftedOperad(Operad[ShiftedOperadComponent]):
                     for basis, coeff in base_composed
                 )
 
-        return target.from_base(accumulated)
+        return accumulated
