@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterator
+from typing import TYPE_CHECKING
 
 from sage.all import cached_method, tensor
 
@@ -12,27 +12,26 @@ from uconf.core.cooperad import Cooperad, CooperadElement
 from uconf.models.surjection import Surjection, SurjectionComponent, SurjectionElement
 
 
-class SurjectionDualElement(SurjectionElement, CooperadElement["SurjectionDualComponent"]):
+class SurjectionDualElement(CooperadElement["SurjectionDualComponent"], SurjectionElement):
     """Elements of a fixed-arity surjection linear-dual component."""
 
 
-class SurjectionDualComponent(SurjectionComponent):
+class SurjectionDualComponent(SurjectionComponent[SurjectionDualElement]):
     """Arity-``n`` component, with the surjection basis in non-positive degrees."""
 
     Element = SurjectionDualElement
 
     if TYPE_CHECKING:
 
-        def sum_of_terms(
-            self, terms: Iterable[tuple[Any, Any]], distinct: bool = False
-        ) -> SurjectionDualElement: ...
+        @property
+        def factory(self) -> SurjectionDualCooperad: ...
 
     def __init__(self, factory: SurjectionDualCooperad, n: int, base_ring):
         """Initialize fixed-arity linear dual component."""
         super().__init__(factory, n, base_ring)
         self._primal_parent = Surjection(n, base_ring=self.base_ring())
 
-    def basis_iter(self, d: int):
+    def basis_iter(self, d: int) -> Iterator[SurjectionDualElement]:
         """Iterate over basis elements in dual degree ``d`` (non-positive)."""
 
         if d > 0:

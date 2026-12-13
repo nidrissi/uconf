@@ -248,6 +248,38 @@ class TestSampleOperadBasis:
         elems = sample_operad_basis(Surjection, 2, 1, 5, QQ, rng)
         assert len(elems) == 2  # exactly 2 basis elems at S(2) deg 1
 
+    @pytest.mark.parametrize("degree", [0, -1])
+    def test_dual_keeps_its_parent(self, degree, rng):
+        parent = SurjectionDual(2, QQ)
+        parent.graded_basis.clear_cache()
+        elems = sample_operad_basis(SurjectionDual, 2, degree, 2, QQ, rng)
+        assert elems
+        assert all(elem.parent() is parent for elem in elems)
+        assert all(elem.degree() == degree for elem in elems)
+
+        # Nested constructions request a single decoration through this path.
+        elem = sampling._random_operad_element(parent, degree, rng)
+        assert elem is not None
+        assert elem.parent() is parent
+        assert elem.degree() == degree
+
+    @pytest.mark.parametrize(
+        "operad", [Surjection, ShiftedOperad(Surjection, 0), HadamardProduct(Lie, Surjection)]
+    )
+    @pytest.mark.parametrize("cached", [False, True])
+    def test_sphere_filter(self, operad, cached, rng):
+        parent = operad(3, QQ)
+        parent.graded_basis.clear_cache()
+        if cached:
+            parent.graded_basis(2)
+        elems = sample_operad_basis(operad, 3, 2, 50, QQ, rng, sphere_nontrivial=True, sphere_dim=1)
+        assert elems
+        for elem in elems:
+            assert elem.parent() is parent
+            key = next(iter(elem.support()))
+            surjection_key = key[1] if isinstance(operad, HadamardProduct) else key
+            assert _extract_concatenated_permutations(surjection_key, 3, 1) is not None
+
 
 @pytest.mark.parametrize("as_component", [False, True])
 @pytest.mark.parametrize(
@@ -363,6 +395,11 @@ class TestSphereNontrivialIterators:
         assert len(elems) > 0
         for elem, sign in elems:
             assert sign in (-1, 1)
+
+    def test_operad_basis_iter_surjection(self):
+        expected = [elem for elem, _ in sphere_nontrivial_surjection_iter(3, 1, QQ)]
+        assert expected
+        assert list(sphere_nontrivial_operad_basis_iter(Surjection, 3, 1, QQ)) == expected
 
     def test_operad_basis_iter_hadamard(self):
         sLie = ShiftedOperad(Lie, -1)

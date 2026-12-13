@@ -9,20 +9,27 @@ is ``()`` (empty tuple) and the infinitesimal cocomposition satisfies
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from sage.all import tensor
 
 from uconf.core.cooperad import Cooperad, CooperadElement
 from uconf.models.commutative import CommutativeComponent, CommutativeElement
 
 
-class CoCommutativeElement(CommutativeElement, CooperadElement["CoCommutativeComponent"]):
+class CoCommutativeElement(CooperadElement["CoCommutativeComponent"], CommutativeElement):
     """Elements of a fixed-arity cocommutative cooperad component."""
 
 
-class CoCommutativeComponent(CommutativeComponent):
+class CoCommutativeComponent(CommutativeComponent[CoCommutativeElement]):
     """Arity-``n`` component; the same graded module as ``Com(n)``."""
 
     Element = CoCommutativeElement
+
+    if TYPE_CHECKING:
+
+        @property
+        def factory(self) -> CoCommutativeCooperad: ...
 
 
 class CoCommutativeCooperad(Cooperad[CoCommutativeComponent]):

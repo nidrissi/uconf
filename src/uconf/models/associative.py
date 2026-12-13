@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Iterator
+from typing import Self, cast
 
 from sage.all import (
     Family,
@@ -20,7 +21,7 @@ from uconf.core.component import ComponentBase, ElementBase, SymmetricSequence
 from uconf.core.operad import Operad
 
 
-class AssociativeElement(ElementBase["AssociativeComponent"]):
+class AssociativeElement(ElementBase["AssociativeComponent[AssociativeElement]"]):
     """Elements of a fixed-arity associative component."""
 
     def planarize(self):
@@ -28,7 +29,7 @@ class AssociativeElement(ElementBase["AssociativeComponent"]):
         parent = self.parent()
         return parent.planarize(self)
 
-    def permute(self, sigma) -> AssociativeElement:
+    def permute(self, sigma) -> Self:
         """Permute labels in each supported basis permutation."""
         parent = self.parent()
         sigma = parent._coerce_permutation(sigma)
@@ -39,10 +40,10 @@ class AssociativeElement(ElementBase["AssociativeComponent"]):
                 permuted = tuple(sigma(v) for v in basis_key)
                 yield permuted, R(coeff)
 
-        return parent.sum_of_terms(term_generator())
+        return cast(Self, parent.sum_of_terms(term_generator()))
 
 
-class AssociativeComponent(ComponentBase["AssociativeElement"]):
+class AssociativeComponent[E: AssociativeElement](ComponentBase[E]):
     """Arity-``n`` component: the free module on ``S_n``."""
 
     Element = AssociativeElement
@@ -76,13 +77,13 @@ class AssociativeComponent(ComponentBase["AssociativeElement"]):
             raise ValueError(f"Basis key must be a permutation of 1..{n}. Got {clean}.")
         return clean
 
-    def basis_iter(self, d: int) -> Iterator[AssociativeElement]:
+    def basis_iter(self, d: int) -> Iterator[E]:
         """Iterate over basis elements in this arity and the given degree."""
         if d == 0:
             for key in self._basis_keys():
                 yield self(key)
 
-    def planar_basis_iter(self, d: int) -> Iterator[AssociativeElement]:
+    def planar_basis_iter(self, d: int) -> Iterator[E]:
         """Iterate over planar basis elements in this arity and the given degree."""
         if d == 0:
             yield self(tuple(range(1, self.arity() + 1)))
@@ -127,7 +128,7 @@ class AssociativeComponent(ComponentBase["AssociativeElement"]):
         return tuple(result)
 
 
-class AssociativeOperad(Operad[AssociativeComponent]):
+class AssociativeOperad(Operad[AssociativeComponent[AssociativeElement]]):
     """The associative operad ``Ass``; use the instance :data:`Associative`."""
 
     Component = AssociativeComponent

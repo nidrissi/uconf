@@ -7,21 +7,22 @@ differential. Arity ``0`` is the zero module.
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Self
 
 from uconf.core.component import ComponentBase, ElementBase, SymmetricSequence
 from uconf.core.operad import Operad
 
 
-class CommutativeElement(ElementBase["CommutativeComponent"]):
+class CommutativeElement(ElementBase["CommutativeComponent[CommutativeElement]"]):
     """Elements of a fixed-arity commutative component."""
 
-    def permute(self, sigma) -> CommutativeElement:
+    def permute(self, sigma) -> Self:
         """Return the trivial symmetric-group action on this element."""
         self.parent()._coerce_permutation(sigma)
         return self
 
 
-class CommutativeComponent(ComponentBase["CommutativeElement"]):
+class CommutativeComponent[E: CommutativeElement](ComponentBase[E]):
     """Arity-``n`` component: rank one for ``n >= 1``, zero in arity ``0``."""
 
     Element = CommutativeElement
@@ -43,7 +44,7 @@ class CommutativeComponent(ComponentBase["CommutativeElement"]):
             raise ValueError(f"The only basis key in arity {self.arity()} is ().")
         return clean
 
-    def basis_iter(self, d: int) -> Iterator[CommutativeElement]:
+    def basis_iter(self, d: int) -> Iterator[E]:
         """Iterate over basis elements in this arity and the given degree."""
         if self.arity() >= 1 and d == 0:
             yield self.term(())
@@ -59,7 +60,7 @@ class CommutativeComponent(ComponentBase["CommutativeElement"]):
         return "\\mu_{" + str(self.arity()) + "}"
 
 
-class CommutativeOperad(Operad[CommutativeComponent]):
+class CommutativeOperad(Operad[CommutativeComponent[CommutativeElement]]):
     """The commutative operad ``Com``; use the instance :data:`Commutative`."""
 
     Component = CommutativeComponent

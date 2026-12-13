@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 from collections.abc import Iterator
 from itertools import combinations, combinations_with_replacement, pairwise
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self, cast
 
 from sage.all import (
     Family,
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from uconf.models.barratt_eccles import BarrattEcclesElement
 
 
-class SurjectionElement(ElementBase["SurjectionComponent"]):
+class SurjectionElement(ElementBase["SurjectionComponent[SurjectionElement]"]):
     """Elements of a fixed-arity surjection component."""
 
     def planarize(self):
@@ -39,7 +39,7 @@ class SurjectionElement(ElementBase["SurjectionComponent"]):
             default=0,
         )
 
-    def permute(self, sigma) -> SurjectionElement:
+    def permute(self, sigma) -> Self:
         """
         Permutes the basis elements of self by precomposing with sigma.
         """
@@ -53,7 +53,7 @@ class SurjectionElement(ElementBase["SurjectionComponent"]):
                 permuted_basis = tuple(sigma(i) for i in u)
                 yield (permuted_basis, R(coeff))
 
-        return parent.sum_of_terms(permuted_term_generator())
+        return cast(Self, parent.sum_of_terms(permuted_term_generator()))
 
     def is_planar(self) -> bool:
         """Return whether each supported basis term satisfies planarity."""
@@ -79,7 +79,7 @@ class SurjectionElement(ElementBase["SurjectionComponent"]):
         raise NotImplementedError("Section is not implemented yet")
 
 
-class SurjectionComponent(ComponentBase["SurjectionElement"]):
+class SurjectionComponent[E: SurjectionElement](ComponentBase[E]):
     """Arity-``n`` component, with basis the nondegenerate surjections onto ``{1, ..., n}``."""
 
     Element = SurjectionElement
@@ -122,7 +122,7 @@ class SurjectionComponent(ComponentBase["SurjectionElement"]):
 
         return clean_tuple
 
-    def basis_iter(self, d: int) -> Iterator[SurjectionElement]:
+    def basis_iter(self, d: int) -> Iterator[E]:
         """Iterate over basis elements in degree ``d``."""
         if d < 0:
             return
@@ -133,7 +133,7 @@ class SurjectionComponent(ComponentBase["SurjectionElement"]):
             if res != self.zero():
                 yield res
 
-    def planar_basis_iter(self, d: int) -> Iterator[SurjectionElement]:
+    def planar_basis_iter(self, d: int) -> Iterator[E]:
         """Iterate over planar basis elements in degree ``d``."""
         return filter(lambda u: u.is_planar(), self.basis_iter(d))
 
@@ -236,7 +236,7 @@ class SurjectionComponent(ComponentBase["SurjectionElement"]):
         return res
 
 
-class SurjectionOperad(Operad[SurjectionComponent]):
+class SurjectionOperad(Operad[SurjectionComponent[SurjectionElement]]):
     r"""The surjection operad; use the instance :data:`Surjection`.
 
     In arity ``n``, basis elements are tuples ``u`` with values in ``{1, ..., n}`` that are
@@ -256,8 +256,7 @@ class SurjectionOperad(Operad[SurjectionComponent]):
     """
 
     Component = SurjectionComponent
-    # This singleton fixes the element class; instances never reassign it.
-    Element: type[SurjectionElement] = SurjectionElement  # pyright: ignore[reportIncompatibleVariableOverride]
+    Element = SurjectionElement
 
     name = "𝒳"
     connectivity = 0

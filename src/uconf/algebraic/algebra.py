@@ -95,12 +95,16 @@ class OperadAlgebra[OperadElementType: ElementBase[Any], AlgebraElementType](Uni
             ValueError: If ``len(algebra_elements) != p_element.arity()``.
 
         """
-        element_cls = self.operad.Element
-        if not isinstance(p_element, element_cls):
+        if not isinstance(p_element, self.operad.Element):
             raise TypeError(
                 f"Expected p_element of type {self.operad.name}.Element, "
                 f"got {type(p_element).__name__}."
             )
+        # A wrapper shares its element class across all parameter values,
+        # and a dual element can subclass the primal element.
+        owner = p_element.parent().factory
+        if owner is not self.operad:
+            raise TypeError(f"Expected p_element of {self.operad}, got an element of {owner}.")
 
         n = p_element.arity()
         if len(algebra_elements) != n:

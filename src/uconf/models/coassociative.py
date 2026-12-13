@@ -8,6 +8,7 @@ cocomposition ``Δ^{i;m,n}`` is the transpose of ``Associative.compose(·, i, ·
 from __future__ import annotations
 
 import itertools
+from typing import TYPE_CHECKING
 
 from sage.all import tensor
 
@@ -15,14 +16,19 @@ from uconf.core.cooperad import Cooperad, CooperadElement
 from uconf.models.associative import Associative, AssociativeComponent, AssociativeElement
 
 
-class CoAssociativeElement(AssociativeElement, CooperadElement["CoAssociativeComponent"]):
+class CoAssociativeElement(CooperadElement["CoAssociativeComponent"], AssociativeElement):
     """Elements of a fixed-arity coassociative cooperad component."""
 
 
-class CoAssociativeComponent(AssociativeComponent):
+class CoAssociativeComponent(AssociativeComponent[CoAssociativeElement]):
     """Arity-``n`` component; the same graded module as ``Ass(n)``."""
 
     Element = CoAssociativeElement
+
+    if TYPE_CHECKING:
+
+        @property
+        def factory(self) -> CoAssociativeCooperad: ...
 
 
 class CoAssociativeCooperad(Cooperad[CoAssociativeComponent]):

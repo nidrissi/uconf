@@ -89,6 +89,28 @@ def test_sequence_is_unique_and_picklable(sequence) -> None:
     assert pickle.loads(pickle.dumps(component)) is component
 
 
+@pytest.mark.parametrize(
+    "positional, by_keyword",
+    [
+        (ShiftedOperad(Lie, 1), ShiftedOperad(shift_degree=1, operad=Lie)),
+        (
+            ShiftedCooperad(CoAssociative, 1),
+            ShiftedCooperad(cooperad=CoAssociative, shift_degree=1),
+        ),
+        (
+            HadamardProduct(Lie, Surjection),
+            HadamardProduct(left_operad=Lie, right_operad=Surjection),
+        ),
+        (BarConstruction(Lie), BarConstruction(operad=Lie)),
+        (CobarConstruction(CoAssociative), CobarConstruction(cooperad=CoAssociative)),
+    ],
+)
+def test_sequence_constructor_keywords_preserve_identity(positional, by_keyword):
+    """Structure maps check the owning sequence by identity."""
+    assert by_keyword is positional
+    assert by_keyword(2, QQ) is positional(2, QQ)
+
+
 @pytest.mark.parametrize("r", range(1, 5))
 @pytest.mark.parametrize(
     "operad",

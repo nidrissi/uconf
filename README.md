@@ -135,7 +135,7 @@ The generated site is written to `docs/_build/html/`.
 Canonical imports are subpackage-based (e.g., `uconf.models.surjection`).
 
 **All (co)operads are connected:** P(0) = 0 and P(1) = 𝑘·unit.  This ensures
-every bar/cobar basis is finite without an external weight cap.  Each class
+every bar/cobar basis is finite without an external weight cap.  Each instance
 exposes a `connectivity: int` attribute (constant 𝑘 such that P(𝑛) lives in
 degrees ≥ 𝑘·(𝑛−1)).
 
@@ -161,12 +161,15 @@ degrees ≥ 𝑘·(𝑛−1)).
 | `constructions/bar_algebra.py` | `BarAlgebra(alpha, alg)` | `B_α(A) = T^c_C(A)` for a twisting morphism `α: C→P` and a P-algebra `A`. |
 | `constructions/cobar_coalgebra.py` | `CobarCoalgebra(alpha, coalg)` | `Ω_α(V) = T_P(V)` for a C-coalgebra `V`. |
 
-Every operad (cooperad) is an instance of `Operad` (`Cooperad`): `Lie`, `ShiftedOperad(Lie, -1)`
-and `BarConstruction(Lie)` are all used the same way, and `P(n, base_ring)` returns the arity-`n`
-component.
+Every operad is an instance of `Operad` and every cooperad is an instance of
+`Cooperad`. Calling `P(n, base_ring)` returns the arity-`n` component. Use
+`isinstance(component, Lie.Component)` to check the component class and
+`component.factory is P` to check which instance owns it. This matters when
+two wrappers share a component class but have different parameters.
 
-Attributes and constructor keywords holding these instances are named `operad`,
-`cooperad`, `left_operad`, and `right_operad`; the former `_cls` suffix is removed.
+Constructor keywords and attributes now use `operad`, `cooperad`, `left_operad`
+and `right_operad` without the former `_cls` suffix. For example,
+`BarConstruction(operad=Lie)` and `BarConstruction(Lie)` return the same object.
 
 ### Morphisms
 
@@ -448,10 +451,11 @@ z = ShiftLie.compose(x, 2, x)
 ### Hadamard product
 
 ```python
+from sage.all import QQ
 from uconf import HadamardProduct, Lie, Surjection
 
-Had = HadamardProduct(Lie, Surjection)
-H2 = Had(2)
+Had = HadamardProduct(left_operad=Lie, right_operad=Surjection)
+H2 = Had(2, QQ)
 
 x = H2(((1,), (1, 2)))
 y = H2(((1,), (1, 2, 1)))
@@ -464,31 +468,36 @@ xp = x.permute([2, 1])
 ### Hadamard tensor algebra
 
 ```python
-from uconf import HadamardTensorAlgebra
+from sage.all import QQ, tensor
+from uconf import HadamardTensorAlgebra, SurjectionSphereCochainAlgebra
 
-AB = HadamardTensorAlgebra(A, B)  # A: P-algebra, B: Q-algebra
-u = AB.operad.unit(AB.module.base_ring())  # unit in (P ⊙ Q)(1)
-t = AB.module.term((a_key, b_key))
+A = SurjectionSphereCochainAlgebra(1, QQ)
+B = SurjectionSphereCochainAlgebra(2, QQ)
+AB = HadamardTensorAlgebra(A, B)
+u = AB.operad.unit(QQ)
+t = tensor((A.module.generator(), B.module.generator()))
 
-AB.act(u, [t])
+assert AB.act(u, [t]) == t
 ```
 
 ### Bar / cobar constructions
 
 ```python
+from sage.all import QQ
 from uconf import BarConstruction, CobarConstruction, Lie, SurjectionDual
+from uconf.core.trees import RootedTree
 
 # Bar construction B(Lie)
-BLie = BarConstruction(Lie)
-B3 = BLie(3)
-t = B3(((1, 2), 1, 2, 3))
+BLie = BarConstruction(operad=Lie)
+B3 = BLie(3, QQ)
+t = B3(RootedTree((1, 2), 1, 2, 3))
 dt = t.boundary()
 
 # Cobar construction Ω(S*)
-OmegaS = CobarConstruction(SurjectionDual)
-O2 = OmegaS(2)
-x = O2(((1, 2), 1, 2))
-u = OmegaS.unit()
+OmegaS = CobarConstruction(cooperad=SurjectionDual)
+O2 = OmegaS(2, QQ)
+x = O2(RootedTree((1, 2), 1, 2))
+u = OmegaS.unit(QQ)
 
 # Free-operad composition (tree grafting)
 comp = OmegaS.compose(x, 1, u)
@@ -497,8 +506,7 @@ comp = OmegaS.compose(x, 1, u)
 delta = t.infinitesimal_cocompose(i=2, m=2, n=2)
 ```
 
-Constructors taking operads/cooperads now use the same provider API, so nested
-wrappers are accepted directly:
+Wrappers and constructions accept other operad and cooperad instances directly.
 
 ```python
 from uconf import BarConstruction, CobarConstruction, HadamardProduct, Lie, ShiftedOperad, Surjection

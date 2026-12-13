@@ -56,6 +56,8 @@ from uconf.algebraic.tree_module import (
 )
 from uconf.constructions.bar_construction import BarConstruction
 from uconf.constructions.cobar_construction import CobarConstruction
+from uconf.core.component import ComponentBase, SymmetricSequence
+from uconf.core.operad import Operad
 from uconf.core.trees import RootedTree
 from uconf.models.associative import Associative
 from uconf.models.barratt_eccles import BarrattEccles
@@ -93,8 +95,8 @@ def _connectivity_effective(
     Returns ``None`` when the type is not recognized or when no linear lower
     bound in ``(n - 1)`` is known (e.g. ``SurjectionDual``).
     """
-    if obj is None:
-        return None
+    if isinstance(obj, ComponentBase):
+        obj = obj.factory
 
     # Recognize model factories by singleton identity. Dual degrees are not
     # bounded below by a linear connectivity.
@@ -135,25 +137,6 @@ def _connectivity_effective(
     if isinstance(obj, CobarConstruction):
         return _connectivity_effective(
             obj.cooperad,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-
-    # Fixed-arity components: delegate to their factory.
-    factory = getattr(obj, "factory", None)
-    if factory is not None:
-        return _connectivity_effective(
-            factory, sphere_nontrivial=sphere_nontrivial, sphere_dim=sphere_dim
-        )
-    if isinstance(obj, BarConstruction.Component):
-        return _connectivity_effective(
-            obj._operad,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-    if isinstance(obj, CobarConstruction.Component):
-        return _connectivity_effective(
-            obj._cooperad,
             sphere_nontrivial=sphere_nontrivial,
             sphere_dim=sphere_dim,
         )
@@ -227,21 +210,11 @@ def _is_basis_feasible(
         return -N <= degree <= 0
 
     # --- Wrappers: recurse with adjusted degree ---
-    if isinstance(parent, ShiftedOperad.Component):
-        n = parent._arity
+    if isinstance(parent, (ShiftedOperad.Component, ShiftedCooperad.Component)):
+        n = parent.arity()
         inner_deg = degree - parent.factory.shift_degree * (n - 1)
         return _is_basis_feasible(
-            parent._base_parent,
-            inner_deg,
-            weight=weight,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-    if isinstance(parent, ShiftedCooperad.Component):
-        n = parent._arity
-        inner_deg = degree - parent.factory.shift_degree * (n - 1)
-        return _is_basis_feasible(
-            parent._base_parent,
+            parent.base_parent(),
             inner_deg,
             weight=weight,
             sphere_nontrivial=sphere_nontrivial,
@@ -330,18 +303,14 @@ def _hadamard_feasibility(
         if sphere_dim is None:
             return True  # let downstream raise
         surj_deg = sphere_dim * (n - 1)
-        if isinstance(left, Surjection.Component) and not isinstance(
-            left, SurjectionDual.Component
-        ):
+        if left.factory is Surjection:
             return _is_basis_feasible(
                 right,
                 degree - surj_deg,
                 sphere_nontrivial=False,
                 sphere_dim=sphere_dim,
             )
-        if isinstance(right, Surjection.Component) and not isinstance(
-            right, SurjectionDual.Component
-        ):
+        if right.factory is Surjection:
             return _is_basis_feasible(
                 left,
                 degree - surj_deg,
@@ -637,7 +606,7 @@ def sphere_nontrivial_surjection_iter(n: int, dim: int, base_ring) -> Iterator:
 
 
 def sphere_nontrivial_operad_basis_iter(
-    operad,
+    operad: Operad,
     n: int,
     dim: int,
     base_ring,
@@ -645,18 +614,17 @@ def sphere_nontrivial_operad_basis_iter(
     """Iterate over operad basis elements at arity ``n`` whose surjection
     factor acts nontrivially on ``S^d``.
 
-    Works for ``HadamardProduct(_, Surjection)`` and plain ``Surjection``.
-    For non-Hadamard operads, falls back to the full basis at degree ``d(n-1)``.
+    Supports ``HadamardProduct(_, Surjection)`` and plain ``Surjection``.
     """
+    if operad is Surjection:
+        for elem, _ in sphere_nontrivial_surjection_iter(n, dim, base_ring):
+            yield elem
+        return
+
     d = dim
     surj_degree = d * (n - 1)
 
     parent = operad(n, base_ring)
-
-    if hasattr(operad, "__name__") and operad.__name__ == "Surjection":
-        # Direct surjection: only degree d(n-1) can act nontrivially
-        yield from parent.basis_iter(surj_degree)
-        return
 
     if isinstance(parent, HadamardProduct.Component):
         # Hadamard product: filter by surjection factor degree
@@ -782,7 +750,7 @@ def random_barratt_eccles_element(n: int, degree: int, base_ring, rng: Random):
 
 
 def _random_operad_element(
-    parent,
+    parent: ComponentBase,
     degree: int,
     rng: Random,
     *,
@@ -803,7 +771,7 @@ def _random_operad_element(
     sphere_dim : int or None
         Required when ``sphere_nontrivial=True``.
     """
-    n = parent.arity() if hasattr(parent, "arity") else getattr(parent, "_arity", None)
+    n = parent.arity()
     R = parent.base_ring()
 
     if not _is_basis_feasible(
@@ -814,27 +782,29 @@ def _random_operad_element(
     ):
         return None
 
-    if isinstance(parent, Surjection.Component):
+    # SurjectionDual inherits the primal component but has its own basis iterator.
+    sequence = parent.factory
+    if sequence is Surjection:
         if sphere_nontrivial:
             if sphere_dim is None:
                 raise ValueError("sphere_dim is required when sphere_nontrivial=True")
             return random_sphere_admissible_surjection(n, sphere_dim, R, rng)
         return random_surjection(n, degree, R, rng)
 
-    if isinstance(parent, BarrattEccles.Component):
+    if sequence is BarrattEccles:
         return random_barratt_eccles_element(n, degree, R, rng)
 
-    if isinstance(parent, Lie.Component):
+    if sequence is Lie:
         if degree != 0:
             return None
         key = random_lie_key(n, rng)
         return parent.term(key)
 
-    if isinstance(parent, ShiftedOperad.Component):
-        shift = parent.factory.shift_degree
+    if isinstance(sequence, (ShiftedOperad, ShiftedCooperad)):
+        shift = sequence.shift_degree
         base_degree = degree - shift * (n - 1)
         base_elem = _random_operad_element(
-            parent._base_parent,
+            parent.base_parent(),
             base_degree,
             rng,
             sphere_nontrivial=sphere_nontrivial,
@@ -842,23 +812,9 @@ def _random_operad_element(
         )
         if base_elem is None:
             return None
-        return parent.sum_of_terms((k, R(c)) for k, c in base_elem)
+        return parent.from_base(base_elem)
 
-    if isinstance(parent, ShiftedCooperad.Component):
-        shift = parent.factory.shift_degree
-        base_degree = degree - shift * (n - 1)
-        base_elem = _random_operad_element(
-            parent._base_parent,
-            base_degree,
-            rng,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-        if base_elem is None:
-            return None
-        return parent.sum_of_terms((k, R(c)) for k, c in base_elem)
-
-    if isinstance(parent, HadamardProduct.Component):
+    if isinstance(sequence, HadamardProduct):
         return random_hadamard_key(
             parent,
             degree,
@@ -867,7 +823,7 @@ def _random_operad_element(
             sphere_dim=sphere_dim,
         )
 
-    if isinstance(parent, BarConstruction.Component):
+    if isinstance(sequence, BarConstruction):
         return random_bar_element(
             parent,
             degree,
@@ -876,7 +832,7 @@ def _random_operad_element(
             sphere_dim=sphere_dim,
         )
 
-    if isinstance(parent, CobarConstruction.Component):
+    if isinstance(sequence, CobarConstruction):
         return random_cobar_element(
             parent,
             degree,
@@ -955,8 +911,8 @@ def random_hadamard_key(
         # The Surjection factor is constrained to degree d*(n-1).
         # Detect which factor is Surjection and apply the admissibility filter.
         surj_degree = sphere_dim * (n - 1)
-        left_is_surj = isinstance(left_parent, Surjection.Component)
-        right_is_surj = isinstance(right_parent, Surjection.Component)
+        left_is_surj = left_parent.factory is Surjection
+        right_is_surj = right_parent.factory is Surjection
 
         if left_is_surj:
             # Left factor is Surjection: sample sphere-admissible, propagate right
@@ -1064,45 +1020,14 @@ def sample_hadamard_basis(
     If fewer than *k* distinct elements can be generated, returns all
     that were found.
     """
-    if not _is_basis_feasible(
+    return sample_basis(
         hadamard_parent,
         degree,
+        k,
+        rng,
         sphere_nontrivial=sphere_nontrivial,
         sphere_dim=sphere_dim,
-    ):
-        return []
-
-    cached = _graded_basis_cache_get(hadamard_parent, degree)
-    if cached is not None:
-        full = list(cached)
-        if not full:
-            return []
-        if len(full) <= k:
-            return list(full)
-        return rng.sample(full, k)
-
-    seen = set()
-    results = []
-    max_attempts = _direct_sampler_retry_budget(k)
-
-    for _ in range(max_attempts):
-        if len(results) >= k:
-            break
-        elem = random_hadamard_key(
-            hadamard_parent,
-            degree,
-            rng,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-        if elem is not None:
-            # Use support as hashable identifier
-            key = frozenset((b, c) for b, c in elem)
-            if key not in seen:
-                seen.add(key)
-                results.append(elem)
-
-    return results
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1347,7 +1272,7 @@ def _random_children(
     # Distribute remaining degree among internal parts
     # For simplicity, use a greedy approach: give each internal part
     # its minimum possible degree, then distribute the remainder randomly
-    children = [None] * k
+    children: list[int | RootedTree | None] = [None] * k
 
     # Set leaf children first
     for i, p in enumerate(parts):
@@ -2058,8 +1983,8 @@ def sample_basis(
     ):
         return []
 
-    # If graded_basis is already cached for this degree, use it directly.
-    cached_graded = _graded_basis_cache_get(parent, degree, weight=weight)
+    # A cached full basis cannot satisfy the sphere filter on its own.
+    cached_graded = None if sphere_nontrivial else _graded_basis_cache_get(parent, degree, weight)
     if cached_graded is not None:
         full = list(cached_graded)
         if not full:
@@ -2069,7 +1994,7 @@ def sample_basis(
         return rng.sample(full, k)
 
     # Try construction-aware dispatch first
-    direct_sampler = _get_direct_sampler(parent, weight)
+    direct_sampler = _get_direct_sampler(parent, sphere_nontrivial=sphere_nontrivial)
     if direct_sampler is not None:
         return _sample_via_direct(
             direct_sampler,
@@ -2125,12 +2050,18 @@ def _direct_sampler_retry_budget(k: int) -> int:
     return max(8, k, min(2 * k, 40))
 
 
-def _get_direct_sampler(parent, weight):
-    """Return a direct-sampling function for the given parent type, or None."""
-    if isinstance(parent, BarConstruction.Component):
-        return "bar"
-    if isinstance(parent, CobarConstruction.Component):
-        return "cobar"
+def _get_direct_sampler(parent, *, sphere_nontrivial: bool):
+    """Select the sampler for this component or module, if available."""
+    if isinstance(parent, ComponentBase):
+        sequence = parent.factory
+        if sequence in (Surjection, BarrattEccles, Lie) or isinstance(
+            sequence, (BarConstruction, CobarConstruction, HadamardProduct)
+        ):
+            return "sequence"
+        # A shifted component's full basis would bypass its base's filter.
+        if sphere_nontrivial and isinstance(sequence, (ShiftedOperad, ShiftedCooperad)):
+            return "sequence"
+        return None
     # Check tree module before free/cofree since BarAlgebra/CobarCoalgebra
     # inherit from those
     if isinstance(parent, TreeModule):
@@ -2139,15 +2070,6 @@ def _get_direct_sampler(parent, weight):
         return "free_algebra"
     if isinstance(parent, CofreeCoalgebraModule):
         return "cofree_coalgebra"
-    if isinstance(parent, HadamardProduct.Component):
-        return "hadamard"
-    if isinstance(parent, Surjection.Component):
-        return "surjection"
-    if isinstance(parent, BarrattEccles.Component):
-        return "barratt_eccles"
-    if isinstance(parent, Lie.Component):
-        return "lie"
-
     return None
 
 
@@ -2192,16 +2114,8 @@ def _invoke_direct_sampler(
     sampler_type, parent, degree, rng, weight, *, sphere_nontrivial=False, sphere_dim=None
 ):
     """Call the appropriate direct sampler."""
-    if sampler_type == "bar":
-        return random_bar_element(
-            parent,
-            degree,
-            rng,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-    if sampler_type == "cobar":
-        return random_cobar_element(
+    if sampler_type == "sequence":
+        return _random_operad_element(
             parent,
             degree,
             rng,
@@ -2235,35 +2149,11 @@ def _invoke_direct_sampler(
             sphere_nontrivial=sphere_nontrivial,
             sphere_dim=sphere_dim,
         )
-    if sampler_type == "hadamard":
-        return random_hadamard_key(
-            parent,
-            degree,
-            rng,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
-    if sampler_type == "surjection":
-        n = parent.arity()
-        if sphere_nontrivial:
-            if sphere_dim is None:
-                raise ValueError("sphere_dim is required when sphere_nontrivial=True")
-            return random_sphere_admissible_surjection(n, sphere_dim, parent.base_ring(), rng)
-        return random_surjection(n, degree, parent.base_ring(), rng)
-    if sampler_type == "barratt_eccles":
-        n = parent.arity()
-        return random_barratt_eccles_element(n, degree, parent.base_ring(), rng)
-    if sampler_type == "lie":
-        if degree != 0:
-            return None
-        n = parent.arity()
-        key = random_lie_key(n, rng)
-        return parent.term(key)
     return None
 
 
 def sample_operad_basis(
-    operad,
+    operad: SymmetricSequence,
     n: int,
     degree: int,
     k: int,
@@ -2273,12 +2163,12 @@ def sample_operad_basis(
     sphere_nontrivial: bool = False,
     sphere_dim: int | None = None,
 ) -> list:
-    """Sample up to *k* operad basis elements at arity ``n`` and degree ``degree``.
+    """Sample up to *k* operad or cooperad basis elements at arity ``n`` and degree ``degree``.
 
     Parameters
     ----------
     operad
-        Operad factory (e.g. ``Surjection``, ``HadamardProduct`` factory, etc.).
+        Operad or cooperad instance, such as ``Surjection`` or ``SurjectionDual``.
     n : int
         Arity.
     degree : int
@@ -2296,16 +2186,6 @@ def sample_operad_basis(
         Required when ``sphere_nontrivial=True``.
     """
     parent = operad(n, base_ring)
-
-    if sphere_nontrivial and isinstance(parent, HadamardProduct.Component):
-        return sample_hadamard_basis(
-            parent,
-            degree,
-            k,
-            rng,
-            sphere_nontrivial=True,
-            sphere_dim=sphere_dim,
-        )
 
     return sample_basis(
         parent,

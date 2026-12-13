@@ -162,6 +162,13 @@ class TestOperadAlgebra:
         with pytest.raises(ValueError, match="Expected 2"):
             trivial_ass_algebra.act(p, [a])
 
+    def test_act_rejects_dual_element(self, trivial_ass_algebra, R):
+        """A dual element inherits the same class but belongs to another sequence."""
+        p = CoAssociative(1, R)((1,))
+        assert isinstance(p, Associative.Element)
+        with pytest.raises(TypeError, match="p_element"):
+            trivial_ass_algebra.act(p, [trivial_ass_algebra.module(())])
+
     def test_boundary_zero(self, trivial_ass_algebra):
         """Boundary of algebra element is 0 (Commutative module has zero differential)."""
         module = trivial_ass_algebra.module

@@ -344,8 +344,7 @@ class BarrattEcclesOperad(Operad[BarrattEcclesComponent]):
     """
 
     Component = BarrattEcclesComponent
-    # This singleton fixes the element class; instances never reassign it.
-    Element: type[BarrattEcclesElement] = BarrattEcclesElement  # pyright: ignore[reportIncompatibleVariableOverride]
+    Element = BarrattEcclesElement
 
     name = "ℰ"
     connectivity = 0
