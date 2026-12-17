@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from sage.all import cached_method, tensor
 
-from uconf.core.component import ComponentBase
+from uconf.core.component import ComponentBase, ElementBase
 from uconf.core.cooperad import Cooperad, CooperadElement
 from uconf.core.signs import (
     shifted_boundary_sign,
@@ -91,8 +91,8 @@ class ShiftedCooperadComponent(ComponentBase["ShiftedCooperadElement"]):
         return self._base_parent._validate_basis_key(basis_key)
 
     def _element_constructor_(self, x) -> ShiftedCooperadElement:
-        # The immediate base of a nested shift is itself a shifted cooperad.
-        if hasattr(x, "parent") and x.parent() is self._base_parent:
+        # A nested shift's immediate base may itself be shifted over another ring.
+        if isinstance(x, ElementBase) and x.parent().factory is self._base_parent.factory:
             return self.from_base(x)
         if isinstance(x, ShiftedCooperadElement):
             if x.parent().factory is not self.factory or x.arity() != self.arity():
@@ -110,9 +110,6 @@ class ShiftedCooperadComponent(ComponentBase["ShiftedCooperadElement"]):
         return self._base_parent
 
     def from_base(self, element) -> ShiftedCooperadElement:
-        R = self.base_ring()
-        if element.parent() is self._base_parent:
-            return self.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
         if (
             element.parent().factory is not self._base_parent.factory
             or element.arity() != self._arity
@@ -121,8 +118,8 @@ class ShiftedCooperadComponent(ComponentBase["ShiftedCooperadElement"]):
                 f"Expected element of {self._base_parent.factory} in arity {self._arity}, "
                 f"got element of {element.parent()}."
             )
-        base_coerced = self._base_parent.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
-        return self.sum_of_terms((basis, coeff) for basis, coeff in base_coerced)
+        R = self.base_ring()
+        return self.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
 
     def basis_iter(self, d: int) -> Iterator[ShiftedCooperadElement]:
         """Iterate over basis elements of this shifted-cooperad component in degree ``d``.

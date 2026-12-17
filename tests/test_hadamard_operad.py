@@ -4,7 +4,7 @@ import pytest
 from sage.all import GF, QQ
 
 from tests.planarize_helpers import planarize_round_trip_ok
-from uconf import HadamardProduct, Lie, ShiftedOperad, Surjection
+from uconf import Associative, HadamardProduct, Lie, ShiftedOperad, Surjection, SurjectionDual
 
 
 def _as_dict(x):
@@ -16,6 +16,28 @@ def test_degree_is_sum_of_factor_degrees() -> None:
     h2 = had(2, QQ)
     basis = ((1,), (1, 2, 1))
     assert h2.degree_on_basis(basis) == 1
+
+
+def test_from_factors_requires_the_declared_parents() -> None:
+    target = HadamardProduct(Lie, Surjection)(2, QQ)
+    left = Lie(2, QQ)((1,))
+    right = Surjection(2, QQ)((1, 2))
+    assert target.from_factors(left, right) == target(((1,), (1, 2)))
+    assert target.from_factors(left.parent().zero(), right) == target.zero()
+
+    with pytest.raises(TypeError, match="Left"):
+        target.from_factors(Associative(2, QQ)((1, 2)), right)
+    # A dual element even shares the same key and component superclass.
+    with pytest.raises(TypeError, match="Right"):
+        target.from_factors(left, SurjectionDual(2, QQ)((1, 2)))
+    with pytest.raises(TypeError, match="Right"):
+        target.from_factors(left, Surjection(2, GF(2))((1, 2)))
+    with pytest.raises(TypeError, match="Left"):
+        target.from_factors(Lie(3, QQ).zero(), right)
+
+    shifted = HadamardProduct(ShiftedOperad(Lie, 1), Surjection)(2, QQ)
+    with pytest.raises(TypeError, match="Left"):
+        shifted.from_factors(ShiftedOperad(Lie, 2)(2, QQ)((1,)), right)
 
 
 def test_boundary_uses_tensor_sign_rule() -> None:

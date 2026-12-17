@@ -300,21 +300,15 @@ class HadamardProductComponent(QuasiPlanarMixin["HadamardProductElement"]):
         return Family(self.planar_basis_iter(d))
 
     def from_factors(self, left_element, right_element) -> HadamardProductElement:
-        left_parent = left_element.parent()
-        right_parent = right_element.parent()
-
-        if left_parent.arity() != self.arity():
+        """Form a tensor from elements of the two declared components."""
+        if left_element.parent() is not self._left_parent:
             raise TypeError(
-                f"Left element arity {left_parent.arity()} does not match {self.arity()}."
+                f"Left element must belong to {self._left_parent} over {self.base_ring()}."
             )
-        if right_parent.arity() != self.arity():
+        if right_element.parent() is not self._right_parent:
             raise TypeError(
-                f"Right element arity {right_parent.arity()} does not match {self.arity()}."
+                f"Right element must belong to {self._right_parent} over {self.base_ring()}."
             )
-        if left_parent.base_ring() != self.base_ring():
-            raise TypeError("Left element must have the same base ring as target.")
-        if right_parent.base_ring() != self.base_ring():
-            raise TypeError("Right element must have the same base ring as target.")
 
         R = self.base_ring()
         return self.sum_of_terms(

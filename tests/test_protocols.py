@@ -3,7 +3,7 @@
 import pickle
 
 import pytest
-from sage.all import QQ
+from sage.all import GF, QQ, ZZ
 
 from uconf import (
     Associative,
@@ -137,15 +137,22 @@ def test_dual_components_reuse_primal_modules() -> None:
 @pytest.mark.parametrize(
     "shift, sequence", [(ShiftedOperad, Associative), (ShiftedCooperad, CoAssociative)]
 )
-def test_nested_shift_accepts_its_immediate_base(shift, sequence) -> None:
+@pytest.mark.parametrize("source_ring, target_ring", [(QQ, QQ), (ZZ, QQ), (ZZ, GF(2))])
+def test_nested_shift_accepts_its_immediate_base(shift, sequence, source_ring, target_ring) -> None:
     inner = shift(sequence, 1)
-    outer = shift(inner, 2)(2, QQ)
-    x = inner(2, QQ)((1, 2))
-    assert outer(x).base_element() == x
+    outer = shift(inner, 2)
+    target = outer(2, target_ring)
+    x = inner(2, source_ring)({(1, 2): source_ring(3), (2, 1): source_ring(2)})
+    expected = inner(2, target_ring)({(1, 2): target_ring(3), (2, 1): target_ring(2)})
+    for source in (x, outer(2, source_ring)(x)):
+        converted = target(source)
+        assert converted.parent() is target
+        assert converted.base_element() == expected
+        assert all(c.parent() is target_ring for _, c in converted)
     with pytest.raises(TypeError):
-        outer(inner(3, QQ)((1, 2, 3)))
+        target(inner(3, source_ring)((1, 2, 3)))
     with pytest.raises(TypeError):
-        outer(shift(sequence, 2)(2, QQ)((1, 2)))
+        target(shift(sequence, 2)(2, source_ring)((1, 2)))
 
 
 def test_wrapper_constructors_and_cooperad_maps_check_ownership() -> None:

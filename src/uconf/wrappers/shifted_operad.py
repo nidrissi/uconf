@@ -132,8 +132,8 @@ class ShiftedOperadComponent(ComponentBase["ShiftedOperadElement"]):
         return self._base_parent._validate_basis_key(basis_key)
 
     def _element_constructor_(self, x) -> ShiftedOperadElement:
-        # The immediate base of a nested shift is itself a shifted operad.
-        if hasattr(x, "parent") and x.parent() is self._base_parent:
+        # A nested shift's immediate base may itself be shifted over another ring.
+        if isinstance(x, ElementBase) and x.parent().factory is self._base_parent.factory:
             return self.from_base(x)
         if isinstance(x, ShiftedOperadElement):
             if x.parent().factory is not self.factory or x.arity() != self.arity():
@@ -174,9 +174,6 @@ class ShiftedOperadComponent(ComponentBase["ShiftedOperadElement"]):
                     yield self(key)
 
     def from_base(self, element) -> ShiftedOperadElement:
-        R = self.base_ring()
-        if element.parent() is self._base_parent:
-            return self.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
         if (
             element.parent().factory is not self._base_parent.factory
             or element.arity() != self._arity
@@ -185,8 +182,8 @@ class ShiftedOperadComponent(ComponentBase["ShiftedOperadElement"]):
                 f"Expected element of {self._base_parent.factory} in arity {self._arity}, "
                 f"got element of {element.parent()}."
             )
-        base_coerced = self._base_parent.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
-        return self.sum_of_terms((basis, coeff) for basis, coeff in base_coerced)
+        R = self.base_ring()
+        return self.sum_of_terms((basis, R(coeff)) for basis, coeff in element)
 
     def degree_on_basis(self, basis_element) -> int:
         if isinstance(basis_element, ShiftedOperadElement):
