@@ -63,11 +63,11 @@ class CobarCoalgebraModule(FreeAlgebraModule):
     ):
         self._alpha = alpha
         self._coalgebra = coalgebra
-        operad_cls = alpha.operad
+        operad = alpha.operad
         inner_module = coalgebra.module
 
         super().__init__(
-            operad_cls,
+            operad,
             inner_module,
             name=f"Ω_{{{alpha.name}}}({inner_module})",
         )
@@ -114,7 +114,7 @@ class CobarCoalgebraModule(FreeAlgebraModule):
         p_key, m_tuple = key
         n = len(m_tuple)
         base_ring = self.base_ring()
-        P = self._operad_cls
+        P = self._operad
         C = self._alpha.cooperad
         M = self._inner_module
 
@@ -139,7 +139,7 @@ class CobarCoalgebraModule(FreeAlgebraModule):
                     # (c_key, v'_1_key, …, v'_k_key) or similar
                     # The exact format depends on the coaction implementation
                     c_key, new_v_keys = self._extract_coaction_components(coact_key, k)
-                    if c_key is None:
+                    if c_key is None or new_v_keys is None:
                         continue
 
                     # Apply α to get P-element
@@ -191,7 +191,7 @@ class CobarCoalgebraModule(FreeAlgebraModule):
                     return c_key, tuple(v_part)
                 # Format: c_key ⊗ (single tensor of V^⊗k)
                 # Need to further decompose...
-                return c_key, (v_part,) if k == 1 else (None, None)
+                return (c_key, (v_part,)) if k == 1 else (None, None)
         return None, None
 
     # ------------------------------------------------------------------

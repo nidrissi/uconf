@@ -26,7 +26,8 @@ from typing import Any
 from sage.all import SymmetricGroup, cached_function, tensor
 
 from uconf.constructions.cobar_construction import CobarConstruction
-from uconf.core.cooperad import CooperadComponent, CooperadLike
+from uconf.core.component import ComponentBase
+from uconf.core.cooperad import Cooperad
 from uconf.core.morphism import OperadMorphism
 from uconf.core.quasi_planar import QuasiPlanarMixin
 from uconf.core.signs import sign_from_exponent
@@ -57,9 +58,8 @@ def _element_cache_key(element: Any) -> tuple:
 
 def _component_cache_key(component: Any) -> tuple[Any, ...]:
     """Return a cache key distinguishing cooperad components that may share terms."""
-    owner = getattr(component, "factory", component)
     return (
-        id(owner),
+        id(component.factory),
         component.__class__,
         component.arity(),
         component.base_ring(),
@@ -169,7 +169,7 @@ def e_comodule_on_generator(dec_elem: Any) -> Any:
     pruned early.  The recursion terminates naturally because each
     :math:`d_\sigma` reduces the degree by 1 and the cooperad is bounded below.
     """
-    cooperad_component: CooperadComponent = dec_elem.parent()
+    cooperad_component: ComponentBase[Any] = dec_elem.parent()
     assert isinstance(cooperad_component, QuasiPlanarMixin), (
         "Expected a quasi-planar cooperad component."
     )
@@ -290,7 +290,11 @@ def _nu_on_planar(
     _n_for_cache = n  # capture for use inside nested closures
     be_id = id(be_component)
 
-    def make_cooperad_factor(pl_elem, sigma_prod=None, sigma_prod_tuple=None):
+    def make_cooperad_factor(
+        pl_elem,
+        sigma_prod=None,
+        sigma_prod_tuple: tuple[int, ...] | None = None,
+    ):
         """Build the cooperad factor for the formula.
 
         For k=0 (no permutations applied), returns the element as-is.
@@ -298,8 +302,11 @@ def _nu_on_planar(
         cooperad element via the S_n action: c ↦ c·σ_prod.
         """
         if sigma_prod is not None and sigma_prod != identity_n:
+            resolved_tuple = (
+                _sigma_as_tuple(sigma_prod) if sigma_prod_tuple is None else sigma_prod_tuple
+            )
             elem_key = _element_cache_key(pl_elem)
-            cache_key = (elem_key, sigma_prod_tuple)
+            cache_key = (elem_key, resolved_tuple)
             cached = cooperad_factor_cache.get(cache_key)
             if cached is not None:
                 return cached
@@ -307,7 +314,7 @@ def _nu_on_planar(
                 cooperad_component,
                 pl_elem,
                 sigma_prod,
-                sigma_prod_tuple,
+                resolved_tuple,
             )
             cooperad_factor_cache[cache_key] = coop_factor
             return coop_factor
@@ -373,7 +380,7 @@ def _nu_on_planar(
 
 
 def make_e_comodule_morphism(
-    cooperad_cls: CooperadLike,
+    cooperad: Cooperad,
 ) -> OperadMorphism:
     """Build the operad morphism Δ: Ω(C) → E ⊗ Ω(C).
 
@@ -385,17 +392,17 @@ def make_e_comodule_morphism(
 
     Parameters
     ----------
-    cooperad_cls : CooperadLike
-        A quasi-planar cooperad (class or factory) for which the cobar
+    cooperad : Cooperad
+        A quasi-planar cooperad instance for which the cobar
         construction Ω(C) is defined.
 
     Returns
     -------
     OperadMorphism
-        The morphism Δ whose source is ``CobarConstruction(cooperad_cls)``
-        and whose target is ``HadamardProduct(BarrattEccles, CobarConstruction(cooperad_cls))``.
+        The morphism Δ whose source is ``CobarConstruction(cooperad)``
+        and whose target is ``HadamardProduct(BarrattEccles, CobarConstruction(cooperad))``.
     """
-    cobar = CobarConstruction(cooperad_cls)
+    cobar = CobarConstruction(cooperad)
     target_factory = HadamardProduct(BarrattEccles, cobar)
     root_image_cache: dict = {}
     tree_image_cache: dict = {}
@@ -406,7 +413,7 @@ def make_e_comodule_morphism(
         if cached is not None:
             return cached
 
-        cooperad_parent = cooperad_cls(k, base_ring)
+        cooperad_parent = cooperad(k, base_ring)
         gen_elem = cooperad_parent(dec)
         root_tensor = e_comodule_on_generator(gen_elem)
 

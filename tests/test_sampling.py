@@ -10,8 +10,12 @@ from uconf.algebraic.spherical import (
     _extract_concatenated_permutations,
     _sphere_surjection_basis_sign,
 )
+from uconf.models.associative import Associative
+from uconf.models.barratt_eccles import BarrattEccles
+from uconf.models.commutative import Commutative
 from uconf.models.lie import Lie
 from uconf.models.surjection import Surjection
+from uconf.models.surjection_dual import SurjectionDual
 from uconf.sampling import (
     random_bar_element,
     random_barratt_eccles_element,
@@ -38,6 +42,7 @@ from uconf.sampling import (
     sphere_nontrivial_surjection_iter,
 )
 from uconf.wrappers.hadamard_operad import HadamardProduct
+from uconf.wrappers.shifted_cooperad import ShiftedCooperad
 from uconf.wrappers.shifted_operad import ShiftedOperad
 
 
@@ -90,6 +95,20 @@ class TestRandomSurjection:
 
 
 class TestRandomPlanarSurjection:
+    @pytest.mark.parametrize("n, degree", [(2, 3), (3, 1), (3, 2), (4, 2)])
+    def test_ranks_cover_each_word_once(self, n, degree, rng, monkeypatch):
+        expected = {x.support()[0] for x in Surjection(n, QQ).planar_basis_iter(degree)}
+        assert expected
+        ranks = iter(range(len(expected)))
+
+        def choose_rank(stop):
+            assert stop == len(expected)
+            return next(ranks)
+
+        monkeypatch.setattr(rng, "randrange", choose_rank)
+        words = {random_planar_surjection_key(n, degree, rng) for _ in expected}
+        assert words == expected
+
     @pytest.mark.parametrize("n,degree", [(2, 0), (2, 1), (3, 0), (3, 1)])
     def test_planarity(self, n, degree, rng):
         """Generated keys must be planar."""
@@ -148,6 +167,11 @@ class TestRandomSphereAdmissible:
 
 
 class TestRandomLieKey:
+    def test_arity_zero(self, rng):
+        assert random_lie_key(0, rng) is None
+        assert random_lie_element(0, QQ, rng) is None
+        assert sample_basis(Lie(0, QQ), 0, 1, rng) == []
+
     @pytest.mark.parametrize("n", [1, 2, 3, 4])
     def test_valid_key(self, n, rng):
         for _ in range(10):
@@ -244,6 +268,139 @@ class TestSampleOperadBasis:
         elems = sample_operad_basis(Surjection, 2, 1, 5, QQ, rng)
         assert len(elems) == 2  # exactly 2 basis elems at S(2) deg 1
 
+    @pytest.mark.parametrize("degree", [0, -1])
+    @pytest.mark.parametrize("cached", [False, True])
+    def test_dual_keeps_its_parent(self, degree, cached, rng):
+        parent = SurjectionDual(2, QQ)
+        parent.graded_basis.clear_cache()
+        if cached:
+            parent.graded_basis(degree)
+        elems = sample_operad_basis(SurjectionDual, 2, degree, 2, QQ, rng)
+        assert elems
+        assert all(elem.parent() is parent for elem in elems)
+        assert all(elem.degree() == degree for elem in elems)
+
+        # Nested constructions request a single decoration through this path.
+        elem = sampling._random_operad_element(parent, degree, rng)
+        assert elem is not None
+        assert elem.parent() is parent
+        assert elem.degree() == degree
+
+    @pytest.mark.parametrize(
+        "sequence, arity, degree",
+        [
+            (SurjectionDual, 6, -1),
+            (SurjectionDual, 15, 0),
+            (SurjectionDual, 15, -1),
+            (SurjectionDual, 15, -2),
+            (ShiftedCooperad(SurjectionDual, 1), 6, 4),
+        ],
+    )
+    def test_dual_sampling_avoids_basis_enumeration(
+        self, sequence, arity, degree, rng, monkeypatch
+    ):
+        def unexpected_enumeration(*args):
+            pytest.fail("A single dual sample must not enumerate the full surjection basis")
+
+        parent = sequence(arity, QQ)
+        parent.graded_basis.clear_cache()
+        monkeypatch.setattr(SurjectionDual.Component, "basis_iter", unexpected_enumeration)
+        samples = sample_basis(parent, degree, 2, rng)
+        assert len(samples) == 2
+        # Nested constructions request a single decoration through this path.
+        samples.append(sampling._random_operad_element(parent, degree, rng))
+        assert all(x is not None and x.parent() is parent and x.degree() == degree for x in samples)
+        assert not parent.graded_basis.is_in_cache(degree)
+
+    @pytest.mark.parametrize("sequence", [Surjection, SurjectionDual])
+    def test_empty_surjection_arity(self, sequence, rng):
+        parent = sequence(0, QQ)
+        parent.graded_basis.clear_cache()
+        assert sample_basis(parent, 0, 1, rng) == []
+        assert list(parent.graded_basis(0)) == []
+        assert sample_basis(parent, 0, 1, rng) == []
+        assert sampling._random_operad_element(parent, 0, rng) is None
+
+    @pytest.mark.parametrize("arity, degree", [(1, -1), (2, 1)])
+    def test_dual_empty_degrees(self, arity, degree, rng):
+        parent = SurjectionDual(arity, QQ)
+        assert sample_basis(parent, degree, 1, rng) == []
+        assert sampling._random_operad_element(parent, degree, rng) is None
+
+    @pytest.mark.parametrize(
+        "operad, degree",
+        [
+            (Surjection, 2),
+            (ShiftedOperad(Surjection, 0), 2),
+            (ShiftedOperad(Surjection, -1), 0),
+            (HadamardProduct(Lie, Surjection), 2),
+        ],
+    )
+    @pytest.mark.parametrize("cached", [False, True])
+    def test_sphere_filter(self, operad, degree, cached, rng):
+        parent = operad(3, QQ)
+        parent.graded_basis.clear_cache()
+        if cached:
+            parent.graded_basis(degree)
+        elems = sample_operad_basis(
+            operad, 3, degree, 50, QQ, rng, sphere_nontrivial=True, sphere_dim=1
+        )
+        assert elems
+        for elem in elems:
+            assert elem.parent() is parent
+            assert elem.degree() == degree
+            key = next(iter(elem.support()))
+            surjection_key = key[1] if isinstance(operad, HadamardProduct) else key
+            assert _extract_concatenated_permutations(surjection_key, 3, 1) is not None
+
+    def test_free_algebra_sphere_filter_returns_planar_keys(self, rng):
+        from sage.all import CombinatorialFreeModule, GradedModulesWithBasis
+
+        from uconf.algebraic.free_algebra import FreeOperadAlgebra
+
+        inner = CombinatorialFreeModule(QQ, ["x"], category=GradedModulesWithBasis(QQ))
+        inner.degree_on_basis = lambda _k: 2
+        inner.boundary = lambda _a: inner.zero()
+        inner.connectivity = 2
+        inner.basis_iter = lambda d: iter([inner.term("x")]) if d == 2 else iter(())
+        free_mod = FreeOperadAlgebra(Surjection, inner).module
+        comp2 = Surjection(2, QQ)
+        found = 0
+        for _ in range(30):
+            elem = sampling.random_free_algebra_element(
+                free_mod, 6, rng, sphere_nontrivial=True, sphere_dim=2
+            )
+            if elem is None:
+                continue
+            found += 1
+            for p_key, _m_tuple in elem.support():
+                if len(set(p_key)) == 2:
+                    assert comp2(p_key).is_planar()
+        assert found > 0
+
+
+@pytest.mark.parametrize("as_component", [False, True])
+@pytest.mark.parametrize(
+    "factory, expected, sphere_expected",
+    [
+        (Associative, 0, 0),
+        (Commutative, 0, 0),
+        (Lie, 0, 0),
+        (BarrattEccles, 0, 0),
+        (Surjection, 0, 2),
+        (SurjectionDual, None, None),
+        (ShiftedOperad(Surjection, -1), -1, 1),
+        (HadamardProduct(ShiftedOperad(Lie, -1), Surjection), -1, 1),
+    ],
+)
+def test_connectivity_factory_recognition(factory, expected, sphere_expected, as_component):
+    obj = factory(3, QQ) if as_component else factory
+    assert sampling._connectivity_effective(obj) == expected
+    assert (
+        sampling._connectivity_effective(obj, sphere_nontrivial=True, sphere_dim=2)
+        == sphere_expected
+    )
+
 
 class TestSampleBasisEmptyFastFail:
     """Inputs with provably no basis elements must return [] without retrying."""
@@ -336,6 +493,11 @@ class TestSphereNontrivialIterators:
         assert len(elems) > 0
         for elem, sign in elems:
             assert sign in (-1, 1)
+
+    def test_operad_basis_iter_surjection(self):
+        expected = [elem for elem, _ in sphere_nontrivial_surjection_iter(3, 1, QQ)]
+        assert expected
+        assert list(sphere_nontrivial_operad_basis_iter(Surjection, 3, 1, QQ)) == expected
 
     def test_operad_basis_iter_hadamard(self):
         sLie = ShiftedOperad(Lie, -1)
@@ -473,6 +635,23 @@ class TestRandomCobarElement:
 
 
 class TestRandomFreeAlgebraElement:
+    @pytest.mark.parametrize(
+        "operad, weight", [(Surjection, 2), (HadamardProduct(Lie, Surjection), 3)]
+    )
+    def test_filtered_samples_are_basis_vectors(self, operad, weight):
+        """A sampled corolla may expand to a scalar multiple or a sum of basis vectors."""
+        from uconf.algebraic.configuration import TrivialModule
+        from uconf.algebraic.free_algebra import FreeAlgebraModule
+
+        mod = FreeAlgebraModule(operad, TrivialModule(1, QQ))
+        degree = weight + (weight - 1)
+        samples = sample_basis(
+            mod, degree, 12, Random(42), weight=weight, sphere_nontrivial=True, sphere_dim=1
+        )
+        basis = list(mod.basis_weight_iter(degree, weight))
+        assert samples
+        assert all(elem in basis for elem in samples)
+
     @pytest.mark.parametrize("weight", [1, 2])
     def test_with_weight(self, weight, rng):
         from uconf.algebraic.configuration import _build_layers
@@ -495,6 +674,19 @@ class TestRandomFreeAlgebraElement:
 
 
 class TestRandomCofreeCoalgebraElement:
+    def test_filtered_samples_are_basis_vectors(self):
+        from uconf import CoAssociative
+        from uconf.algebraic.cofree_coalgebra import CofreeCoalgebraModule
+        from uconf.algebraic.configuration import TrivialModule
+
+        mod = CofreeCoalgebraModule(CoAssociative, TrivialModule(1, QQ))
+        samples = sample_basis(
+            mod, 2, 12, Random(42), weight=2, sphere_nontrivial=True, sphere_dim=1
+        )
+        # There is a single basis vector in this slice.
+        assert len(samples) == 1
+        assert samples == list(mod.basis_weight_iter(2, 2))
+
     def test_basic(self, rng):
         from uconf.algebraic.cofree_coalgebra import CofreeCoalgebraModule
         from uconf.algebraic.configuration import TrivialModule
@@ -583,6 +775,17 @@ class TestSampleBasisDispatch:
 
 
 class TestRandomTreeModuleElement:
+    def test_sequence_keyword_aliases(self):
+        from uconf.algebraic.configuration import TrivialModule
+        from uconf.algebraic.tree_module import TreeModule
+
+        inner = TrivialModule(1, QQ)
+        tm = TreeModule(Surjection, inner, name="TestTM")
+        assert TreeModule(symmetric_sequence=Surjection, inner_module=inner, name="TestTM") is tm
+        assert (
+            TreeModule(symmetric_sequence_cls=Surjection, inner_module=inner, name="TestTM") is tm
+        )
+
     def test_basic(self, rng):
         from uconf.algebraic.configuration import TrivialModule
         from uconf.algebraic.tree_module import TreeModule

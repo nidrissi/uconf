@@ -22,6 +22,7 @@ from sage.all import (
     SymmetricGroup,
     cached_method,
 )
+from sage.misc.decorators import rename_keyword
 
 from uconf.core.display import latex_linear_combination
 from uconf.core.signs import koszul_sign_of_permutation, sign_from_exponent
@@ -174,15 +175,23 @@ class TreeModule(CombinatorialFreeModule):
     elements of ``S`` and leaves by basis keys of ``M``.
     """
 
+    @staticmethod
+    @rename_keyword(symmetric_sequence_cls="symmetric_sequence")
+    def __classcall_private__(module_type, symmetric_sequence, inner_module, **kwargs):
+        """Resolve the legacy keyword before Sage caches the parent."""
+        return CombinatorialFreeModule.__classcall__(
+            module_type, symmetric_sequence, inner_module, **kwargs
+        )
+
     def __init__(
         self,
-        symmetric_sequence_cls: VertexDecorationLike,
+        symmetric_sequence: VertexDecorationLike,
         inner_module: CombinatorialFreeModule,
         *,
         vertex_degree_shift: int = 0,
         name: str,
     ):
-        self._symmetric_sequence_cls = symmetric_sequence_cls
+        self._symmetric_sequence = symmetric_sequence
         self._inner_module = inner_module
         self._vertex_degree_shift = vertex_degree_shift
         base_ring = inner_module.base_ring()
@@ -209,18 +218,12 @@ class TreeModule(CombinatorialFreeModule):
         return text[: max_len - 1] + "..."
 
     def _repr_vertex_decoration(self, dec_key, arity: int) -> str:
-        comp = self._symmetric_sequence_cls(arity, self.base_ring())
-        term_repr = getattr(comp, "_repr_term", None)
-        if callable(term_repr):
-            return self._short(str(term_repr(dec_key)))
-        return self._short(str(dec_key))
+        comp = self._symmetric_sequence(arity, self.base_ring())
+        return self._short(str(comp._repr_term(dec_key)))
 
     def _latex_vertex_decoration(self, dec_key, arity: int) -> str:
-        comp = self._symmetric_sequence_cls(arity, self.base_ring())
-        latex_repr = getattr(comp, "_latex_term", None)
-        if callable(latex_repr):
-            return str(latex_repr(dec_key))
-        return str(dec_key)
+        comp = self._symmetric_sequence(arity, self.base_ring())
+        return str(comp._latex_term(dec_key))
 
     def _repr_inner_key(self, m_key) -> str:
         term_repr = getattr(self._inner_module, "_repr_term", None)
@@ -322,7 +325,7 @@ class TreeModule(CombinatorialFreeModule):
         ``≥ vertex_degree_shift + connectivity(S) + 2 · connectivity(M)``.
         """
         m_conn = int(getattr(self._inner_module, "connectivity", 0))
-        s_conn = int(getattr(self._symmetric_sequence_cls, "connectivity", 0))
+        s_conn = int(getattr(self._symmetric_sequence, "connectivity", 0))
         tree_min = self._vertex_degree_shift + s_conn + 2 * m_conn
         return min(m_conn, tree_min)
 
@@ -334,7 +337,7 @@ class TreeModule(CombinatorialFreeModule):
             0
             if is_leaf(tree)
             else sum(
-                self._symmetric_sequence_cls(vertex_arity(v), self.base_ring()).degree_on_basis(
+                self._symmetric_sequence(vertex_arity(v), self.base_ring()).degree_on_basis(
                     decoration(v)
                 )
                 + shift
@@ -360,7 +363,7 @@ class TreeModule(CombinatorialFreeModule):
                 (both S and M admit degree-0 generators).
         """
         M = self._inner_module
-        S = self._symmetric_sequence_cls
+        S = self._symmetric_sequence
         R = self.base_ring()
 
         connectivity = int(getattr(S, "connectivity", 0))
@@ -500,7 +503,7 @@ class TreeModule(CombinatorialFreeModule):
             return
 
         M = self._inner_module
-        S = self._symmetric_sequence_cls
+        S = self._symmetric_sequence
         R = self.base_ring()
 
         connectivity = int(getattr(S, "connectivity", 0))
@@ -593,7 +596,7 @@ class TreeModule(CombinatorialFreeModule):
             else:
                 v_arity = vertex_arity(node)
                 dec = decoration(node)
-                seq_parent = self._symmetric_sequence_cls(v_arity, base_ring)
+                seq_parent = self._symmetric_sequence(v_arity, base_ring)
                 seq_elem = seq_parent(dec)
                 bdry = seq_parent.boundary(seq_elem)
                 for new_dec, coeff in bdry:
@@ -717,7 +720,7 @@ class TreeModule(CombinatorialFreeModule):
                 new_kids.append(t)
 
             # Step 3: planarize the current vertex's decoration.
-            seq_parent = self._symmetric_sequence_cls(k, base_ring)
+            seq_parent = self._symmetric_sequence(k, base_ring)
             if not hasattr(seq_parent, "planarize"):
                 results.append((child_coeff, RootedTree(dec, *new_kids)))
                 continue

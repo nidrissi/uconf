@@ -33,7 +33,8 @@ import tempfile
 import time
 import traceback
 from collections.abc import Iterator, Sequence
-from typing import Any, Literal, Self, TextIO
+from multiprocessing.process import BaseProcess
+from typing import Any, Literal, Self, TextIO, TypedDict, cast, overload
 
 from sage.all import ChainComplex, matrix
 
@@ -160,6 +161,7 @@ def _boundary_entries_for_key(
                 entries[ij] = coeff
             continue
         if normalize_key is not None:
+            start = 0.0
             if profile is not None:
                 profile["normalization_lookups"] = profile.get("normalization_lookups", 0) + 1
                 start = time.perf_counter()
@@ -199,7 +201,14 @@ def _boundary_entries_for_key(
     return entries
 
 
-def _boundary_matrix_worker(task: tuple) -> dict[tuple[int, int], Any]:
+class _WorkerResult(TypedDict):
+    entries: dict[tuple[int, int], Any]
+    profile_path: str | None
+    columns_done: int
+    boundary_profile: dict[str, float | int] | None
+
+
+def _boundary_matrix_worker(task: tuple) -> _WorkerResult:
     """Compute sparse boundary entries for a chunk of source columns.
 
     ``task`` is ``(chunk_source_keys, j_start, key_to_idx_target)`` where
@@ -219,7 +228,7 @@ def _boundary_matrix_worker(task: tuple) -> dict[tuple[int, int], Any]:
     normalization_cache: dict = {}
     profile_path = None
     profiler = None
-    boundary_profile = None
+    boundary_profile: dict[str, float | int] | None = None
     if collect_boundary_profile:
         boundary_profile = {
             "boundary_on_basis_calls": 0,
@@ -239,7 +248,7 @@ def _boundary_matrix_worker(task: tuple) -> dict[tuple[int, int], Any]:
         entries: dict[tuple[int, int], Any] = {}
         for idx, key in enumerate(chunk_source_keys):
             j = j_start + idx
-            boundary_start = time.perf_counter() if boundary_profile is not None else None
+            boundary_start = time.perf_counter() if boundary_profile is not None else 0.0
             boundary_terms = boundary_on_basis(key)
             if boundary_profile is not None:
                 boundary_profile["boundary_on_basis_calls"] += 1
@@ -255,7 +264,7 @@ def _boundary_matrix_worker(task: tuple) -> dict[tuple[int, int], Any]:
                 normalization_cache=normalization_cache,
                 profile=boundary_profile,
             )
-            merge_start = time.perf_counter() if boundary_profile is not None else None
+            merge_start = time.perf_counter() if boundary_profile is not None else 0.0
             for ij, coeff in column_entries.items():
                 if ij in entries:
                     entries[ij] += coeff
@@ -518,7 +527,7 @@ class _WorkerManager:
         # Use the "fork" context explicitly.  spawn/forkserver are not used
         # because they cannot inherit the pre-warmed parent caches.
         ctx = multiprocessing.get_context("fork")
-        self._workers: list[multiprocessing.Process] = []
+        self._workers: list[BaseProcess] = []
         # One unidirectional Pipe pair per worker:
         #   task:   parent → worker  (parent sends tasks)
         #   result: worker → parent  (worker sends results)
@@ -550,7 +559,7 @@ class _WorkerManager:
             self._task_conns.append(parent_task_conn)
             self._result_conns.append(parent_result_conn)
 
-    def map_unordered(self, tasks: list[Any]) -> Iterator[Any]:
+    def map_unordered(self, tasks: list[Any]) -> Iterator[_WorkerResult]:
         """Distribute *tasks* across workers and yield results as they arrive.
 
         Tasks are distributed in a bounded round-robin schedule.  At most one
@@ -603,7 +612,11 @@ class _WorkerManager:
             # Wait for any result connection to become readable.  The timeout is
             # only a periodic health check so we can notice dead workers; it is
             # not an overall stall deadline.
-            ready_conns = multiprocessing.connection.wait(active_conns, timeout=self._POLL_TIMEOUT)
+            # wait returns a subset of its inputs, which here are all pipe connections.
+            ready_conns = cast(
+                list[multiprocessing.connection.Connection],
+                multiprocessing.connection.wait(active_conns, timeout=self._POLL_TIMEOUT),
+            )
             if not ready_conns:
                 # Timeout: check whether any worker has died.
                 dead = [p for p in self._workers if not p.is_alive()]
@@ -664,9 +677,9 @@ class _WorkerManager:
 
         # SIGKILL every live worker immediately.
         for p in self._workers:
-            if p.is_alive():
+            if p.is_alive() and (pid := p.pid) is not None:
                 try:
-                    os.kill(p.pid, signal.SIGKILL)
+                    os.kill(pid, signal.SIGKILL)
                 except (ProcessLookupError, OSError):
                     pass  # Already dead.
 
@@ -862,7 +875,7 @@ def _boundary_matrix(
         serial_entries: dict[tuple[int, int], Any] = {}
         normalization_cache: dict = {}
         for j, key in enumerate(basis_source_keys):
-            boundary_start = time.perf_counter() if profile is not None else None
+            boundary_start = time.perf_counter() if profile is not None else 0.0
             boundary_terms = boundary_on_basis(key)
             if profile is not None:
                 profile["boundary_on_basis_calls"] = profile.get("boundary_on_basis_calls", 0) + 1
@@ -878,7 +891,7 @@ def _boundary_matrix(
                 normalization_cache=normalization_cache,
                 profile=profile,
             )
-            merge_start = time.perf_counter() if profile is not None else None
+            merge_start = time.perf_counter() if profile is not None else 0.0
             _merge_sparse_entries(serial_entries, column_entries)
             if profile is not None:
                 profile["entry_merge_seconds"] = profile.get("entry_merge_seconds", 0.0) + (
@@ -922,6 +935,18 @@ def _boundary_matrix(
         if progress is not None:
             progress.update(1, degree=degree)
     return M
+
+
+@overload
+def _get_basis_elements(
+    module: Any, d: int, weight: int | None = None, *, keep_elements: Literal[True]
+) -> tuple[list, list]: ...
+
+
+@overload
+def _get_basis_elements(
+    module: Any, d: int, weight: int | None = None, *, keep_elements: bool
+) -> tuple[list | None, list]: ...
 
 
 def _get_basis_elements(
@@ -1068,7 +1093,7 @@ def compute_chain_complex(
     extended_degrees = range(min(degrees) - 1, max(degrees) + 2)
 
     # Collect basis elements and keys for each degree
-    basis_by_degree: dict[int, list] = {}
+    basis_by_degree: dict[int, list | None] = {}
     keys_by_degree: dict[int, list] = {}
     key_to_idx: dict[int, dict] = {}
     use_boundary_fast_path = get_on_basis(module.boundary) is not None

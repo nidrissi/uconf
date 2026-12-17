@@ -29,8 +29,8 @@ from __future__ import annotations
 
 from uconf.constructions.bar_construction import BarConstruction
 from uconf.constructions.cobar_construction import CobarConstruction
-from uconf.core.cooperad import CooperadLike
-from uconf.core.operad import OperadLike
+from uconf.core.cooperad import Cooperad
+from uconf.core.operad import Operad
 from uconf.core.trees import (
     RootedTree,
     children,
@@ -41,7 +41,7 @@ from uconf.core.trees import (
 from uconf.core.twisting import TwistingMorphism
 
 
-def canonical_projection(operad: OperadLike) -> TwistingMorphism:
+def canonical_projection(operad: Operad) -> TwistingMorphism:
     """Return the canonical projection π: B(P) → P.
 
     The projection sends a bar tree to:
@@ -99,11 +99,11 @@ def canonical_projection(operad: OperadLike) -> TwistingMorphism:
         cooperad=bar_P,
         operad=operad,
         morphism_fn=_projection_fn,
-        name=f"π: B({getattr(operad, 'name', '?')}) → {getattr(operad, 'name', '?')}",
+        name=f"π: B({operad.name}) → {operad.name}",
     )
 
 
-def canonical_inclusion(cooperad: CooperadLike) -> TwistingMorphism:
+def canonical_inclusion(cooperad: Cooperad) -> TwistingMorphism:
     """Return the canonical inclusion ι: C → Ω(C).
 
     The inclusion sends an element c ∈ C(n) (for n ≥ 2) to the single-vertex
@@ -149,5 +149,5 @@ def canonical_inclusion(cooperad: CooperadLike) -> TwistingMorphism:
         cooperad=cooperad,
         operad=cobar_C,
         morphism_fn=_inclusion_fn,
-        name=f"ι: {getattr(cooperad, 'name', '?')} → Ω({getattr(cooperad, 'name', '?')})",
+        name=f"ι: {cooperad.name} → Ω({cooperad.name})",
     )

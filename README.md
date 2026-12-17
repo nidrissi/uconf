@@ -96,6 +96,7 @@ sage -python -m uv export --frozen --no-hashes --no-emit-project --group dev -o 
 sage -python -m uv pip install --python "$SAGEPY" -r /tmp/reqs.txt
 sage -python -m uv pip install --python "$SAGEPY" --no-deps -e .
 sage -python -m pytest tests --ignore=tests/test_configuration_model.py
+sage -python -m pytest 'tests/test_configuration_model.py::TestLayer4_S_ΩBH_Kd' -k 'not test_d_squared'
 ```
 
 Run the test suite and Sage doctests:
@@ -108,10 +109,16 @@ uv run python -m sage.doctest --force-lib src/uconf
 Validate before committing:
 
 ```bash
-uv run ruff check tests src
-uv run ruff format --check tests src
+uv run ruff check tests src typings
+uv run ruff format --check tests src typings
 uv run python -m compileall -q src tests
 ```
+
+Local Sage stubs in `typings/` let Pyright distinguish operads from cooperads,
+check element attributes, and preserve cached-method signatures and cache
+helpers. These stubs affect static checking only; Sage supplies the runtime
+implementations. Run `uv run pytest tests/test_typing.py` to check the source
+tree, the stubs, and examples of calls that Pyright must accept or reject.
 
 ## HTML documentation
 
@@ -129,7 +136,7 @@ The generated site is written to `docs/_build/html/`.
 Canonical imports are subpackage-based (e.g., `uconf.models.surjection`).
 
 **All (co)operads are connected:** P(0) = 0 and P(1) = 𝑘·unit.  This ensures
-every bar/cobar basis is finite without an external weight cap.  Each class
+every bar/cobar basis is finite without an external weight cap.  Each instance
 exposes a `connectivity: int` attribute (constant 𝑘 such that P(𝑛) lives in
 degrees ≥ 𝑘·(𝑛−1)).
 
@@ -155,8 +162,15 @@ degrees ≥ 𝑘·(𝑛−1)).
 | `constructions/bar_algebra.py` | `BarAlgebra(alpha, alg)` | `B_α(A) = T^c_C(A)` for a twisting morphism `α: C→P` and a P-algebra `A`. |
 | `constructions/cobar_coalgebra.py` | `CobarCoalgebra(alpha, coalg)` | `Ω_α(V) = T_P(V)` for a C-coalgebra `V`. |
 
-Constructors taking operads/cooperads accept either a class (e.g. `Lie`) or a
-wrapper instance (e.g. `ShiftedOperad(Lie, -1)`, `HadamardProduct(Associative, Associative)`).
+Every operad is an instance of `Operad` and every cooperad is an instance of
+`Cooperad`. Calling `P(n, base_ring)` returns the arity-`n` component. Use
+`isinstance(component, Lie.Component)` to check the component class and
+`component.factory is P` to check which instance owns it. This matters when
+two wrappers share a component class but have different parameters.
+
+Constructor keywords and attributes now use `operad`, `cooperad`, `left_operad`
+and `right_operad` without the former `_cls` suffix. For example,
+`BarConstruction(operad=Lie)` and `BarConstruction(Lie)` return the same object.
 
 ### Morphisms
 
@@ -164,7 +178,7 @@ wrapper instance (e.g. `ShiftedOperad(Lie, -1)`, `HadamardProduct(Associative, A
 |---|---|
 | `morphisms/classical.py` | `ass_to_com`, `lie_to_ass` |
 | `morphisms/canonical_twisting.py` | `canonical_projection(P)`, `canonical_inclusion(C)` |
-| `morphisms/e_comodule_morphism.py` | `make_e_comodule_morphism(cooperad_cls)` — builds `Δ: Ω(C) → E⊗Ω(C)` |
+| `morphisms/e_comodule_morphism.py` | `make_e_comodule_morphism(cooperad)` — builds `Δ: Ω(C) → E⊗Ω(C)` |
 | `algebraic/pullback_algebra.py` | `PullbackAlgebra(morphism, algebra)` |
 
 ### Chain complexes and homology (`homology.py`)
@@ -270,15 +284,14 @@ alg = SurjectionSimplicialCochainAlgebra(N=3, base_ring=QQ)
 alg.act(u, [f, f])            # μ_u(f⊗f) ∈ SimplicialCochains(N=3)
 ```
 
-### Protocols and utilities
+### Base classes and utilities
 
-- `core/operad.py` — `OperadComponent` (minimal structural contract for operads).
-- `core/cooperad.py` — `CooperadComponent` (dual cooperadic contract).
-- `core/operad.py` — `OperadLike` accepts either an operad class (for example
-  `Lie`) or an operad factory/wrapper instance (for example
-  `ShiftedOperad(Lie, -1)` and `HadamardProduct(Associative, Associative)`).
-- `core/cooperad.py` — `CooperadLike` similarly accepts cooperad classes or
-  cooperad wrapper instances (for example `BarConstruction(Lie)`).
+- `core/component.py` — `SymmetricSequence` (common base of operads and cooperads),
+  `ComponentBase` (a fixed-arity component, a `CombinatorialFreeModule` subclass) and
+  `ElementBase` (its elements).
+- `core/operad.py` — `Operad`: `compose(x, i, y)`, `unit(base_ring)`.
+- `core/cooperad.py` — `Cooperad`: `counit`, `reduced`, `infinitesimal_cocompose`;
+  `CooperadElement` exposes them as element methods.
 - `core/signs.py` — shared sign conventions (permutation signature, suspension signs).
 
 ### Wrappers
@@ -304,7 +317,7 @@ alg.act(u, [f, f])            # μ_u(f⊗f) ∈ SimplicialCochains(N=3)
   - Action is diagonal on factors and multilinear on tensor arguments.
   - `basis_iter(d)` — iterates over all `(left_key, right_key)` tensor basis elements with total degree `d`.
 
-- `algebraic/free_algebra.py` — `FreeOperadAlgebra(operad_cls, inner_module)`
+- `algebraic/free_algebra.py` — `FreeOperadAlgebra(operad, inner_module)`
   - Free P-algebra on a dg-module M: `P ∘ M = ⊕_{n≥1} P(n) ⊗_{S_n} M^{⊗n}`.
   - Basis keys are `(tree, m_tuple)` pairs where `tree` is a shuffle tree and
     `m_tuple` is a tuple of M-basis keys.
@@ -318,7 +331,7 @@ alg.act(u, [f, f])            # μ_u(f⊗f) ∈ SimplicialCochains(N=3)
     explicit `S_n`-orbit sums. This keeps the same coinvariant information while
     avoiding expensive orbit construction.
 
-- `algebraic/cofree_coalgebra.py` — `CofreeConilpotentCoalgebra(cooperad_cls, inner_module)`
+- `algebraic/cofree_coalgebra.py` — `CofreeConilpotentCoalgebra(cooperad, inner_module)`
   - Cofree conilpotent C-coalgebra on a dg-module M: `T^c_C(M) = ⊕_{n≥1} C(n) ⊗_{S_n} M^{⊗n}`.
   - Same basis key convention as `FreeAlgebraModule` (shuffle trees + M-tuple).
   - `CofreeCoalgebraModule.basis_iter(d)` — iterates over planar representatives
@@ -426,10 +439,11 @@ practice.
 ### Shifted operad
 
 ```python
+from sage.all import QQ
 from uconf import Lie, ShiftedOperad
 
 ShiftLie = ShiftedOperad(Lie, 1)
-L2 = ShiftLie(2)
+L2 = ShiftLie(2, QQ)
 x = L2((1,))
 y = x.permute([2, 1])
 z = ShiftLie.compose(x, 2, x)
@@ -438,10 +452,11 @@ z = ShiftLie.compose(x, 2, x)
 ### Hadamard product
 
 ```python
+from sage.all import QQ
 from uconf import HadamardProduct, Lie, Surjection
 
-Had = HadamardProduct(Lie, Surjection)
-H2 = Had(2)
+Had = HadamardProduct(left_operad=Lie, right_operad=Surjection)
+H2 = Had(2, QQ)
 
 x = H2(((1,), (1, 2)))
 y = H2(((1,), (1, 2, 1)))
@@ -454,31 +469,36 @@ xp = x.permute([2, 1])
 ### Hadamard tensor algebra
 
 ```python
-from uconf import HadamardTensorAlgebra
+from sage.all import QQ, tensor
+from uconf import HadamardTensorAlgebra, SurjectionSphereCochainAlgebra
 
-AB = HadamardTensorAlgebra(A, B)  # A: P-algebra, B: Q-algebra
-u = AB.operad_cls.unit()          # unit in (P ⊙ Q)(1)
-t = AB.module.term((a_key, b_key))
+A = SurjectionSphereCochainAlgebra(1, QQ)
+B = SurjectionSphereCochainAlgebra(2, QQ)
+AB = HadamardTensorAlgebra(A, B)
+u = AB.operad.unit(QQ)
+t = tensor((A.module.generator(), B.module.generator()))
 
-AB.act(u, [t])
+assert AB.act(u, [t]) == t
 ```
 
 ### Bar / cobar constructions
 
 ```python
+from sage.all import QQ
 from uconf import BarConstruction, CobarConstruction, Lie, SurjectionDual
+from uconf.core.trees import RootedTree
 
 # Bar construction B(Lie)
-BLie = BarConstruction(Lie)
-B3 = BLie(3)
-t = B3(((1, 2), 1, 2, 3))
+BLie = BarConstruction(operad=Lie)
+B3 = BLie(3, QQ)
+t = B3(RootedTree((1, 2), 1, 2, 3))
 dt = t.boundary()
 
 # Cobar construction Ω(S*)
-OmegaS = CobarConstruction(SurjectionDual)
-O2 = OmegaS(2)
-x = O2(((1, 2), 1, 2))
-u = OmegaS.unit()
+OmegaS = CobarConstruction(cooperad=SurjectionDual)
+O2 = OmegaS(2, QQ)
+x = O2(RootedTree((1, 2), 1, 2))
+u = OmegaS.unit(QQ)
 
 # Free-operad composition (tree grafting)
 comp = OmegaS.compose(x, 1, u)
@@ -487,8 +507,7 @@ comp = OmegaS.compose(x, 1, u)
 delta = t.infinitesimal_cocompose(i=2, m=2, n=2)
 ```
 
-Constructors taking operads/cooperads now use the same provider API, so nested
-wrappers are accepted directly:
+Wrappers and constructions accept other operad and cooperad instances directly.
 
 ```python
 from uconf import BarConstruction, CobarConstruction, HadamardProduct, Lie, ShiftedOperad, Surjection

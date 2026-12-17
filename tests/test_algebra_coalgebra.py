@@ -12,16 +12,18 @@ import itertools
 import pytest
 from sage.all import GF, QQ, CombinatorialFreeModule, GradedModulesWithBasis, tensor
 
-from uconf import Associative, CoAssociative, Commutative, Lie
+from uconf import Associative, CoAssociative, Commutative, Lie, ShiftedOperad
 from uconf.algebraic.algebra import OperadAlgebra
 from uconf.algebraic.coalgebra import CooperadCoalgebra
 from uconf.algebraic.free_algebra import FreeOperadAlgebra
+from uconf.algebraic.pullback_algebra import PullbackAlgebra
 from uconf.constructions.bar_algebra import BarAlgebra
 from uconf.constructions.bar_construction import BarConstruction
 from uconf.constructions.cobar_coalgebra import CobarCoalgebra
 from uconf.constructions.cobar_construction import CobarConstruction
 from uconf.core.trees import RootedTree
 from uconf.morphisms.canonical_twisting import canonical_inclusion, canonical_projection
+from uconf.morphisms.classical import ass_to_com
 
 # ===========================================================================
 # Helpers: build simple algebra modules
@@ -135,7 +137,7 @@ class TestOperadAlgebra:
     """Tests for OperadAlgebra wrapper."""
 
     def test_construction(self, trivial_ass_algebra):
-        assert trivial_ass_algebra.operad_cls is Associative
+        assert trivial_ass_algebra.operad is Associative
         assert trivial_ass_algebra.module is not None
 
     def test_act_unary(self, trivial_ass_algebra, R):
@@ -162,6 +164,40 @@ class TestOperadAlgebra:
         with pytest.raises(ValueError, match="Expected 2"):
             trivial_ass_algebra.act(p, [a])
 
+    def test_act_rejects_dual_element(self, trivial_ass_algebra, R):
+        """A dual element inherits the same class but belongs to another sequence."""
+        p = CoAssociative(1, R)((1,))
+        assert isinstance(p, Associative.Element)
+        with pytest.raises(TypeError, match="p_element"):
+            trivial_ass_algebra.act(p, [trivial_ass_algebra.module(())])
+
+    def test_act_rejects_other_wrapper_instance(self, R):
+        """Distinct wrapper instances share an Element class but differ in factory."""
+        mod = TrivialModule(0, R)
+        shifted_1 = ShiftedOperad(Lie, 1)
+        shifted_2 = ShiftedOperad(Lie, 2)
+        alg = OperadAlgebra(mod, shifted_1, lambda _p, _xs: mod.zero())
+        p = shifted_2(2, R)((1,))
+        assert isinstance(p, shifted_1.Element)
+        with pytest.raises(TypeError, match="p_element"):
+            alg.act(p, [mod(()), mod(())])
+
+    def test_pullback_act_validates_owner_and_handles_zero_arities(self, R):
+        """PullbackAlgebra validates operad ownership and avoids zero-key cache collisions."""
+        mod = TrivialModule(0, R)
+        a = mod(())
+        com_alg = OperadAlgebra(mod, Commutative, lambda _p, _xs: a)
+        pullback = PullbackAlgebra(ass_to_com, com_alg)
+
+        with pytest.raises(TypeError, match="p_element"):
+            pullback.act(CoAssociative(2, R)((1, 2)), [a, a])
+        with pytest.raises(ValueError, match="Expected 2"):
+            pullback.act(Associative(2, R)((1, 2)), [a])
+
+        # Zero elements of different arities must not collide on () in _morphism_cache.
+        assert pullback.act(Associative(2, R).zero(), [a, a]) == mod.zero()
+        assert pullback.act(Associative(3, R).zero(), [a, a, a]) == mod.zero()
+
     def test_boundary_zero(self, trivial_ass_algebra):
         """Boundary of algebra element is 0 (Commutative module has zero differential)."""
         module = trivial_ass_algebra.module
@@ -179,7 +215,7 @@ class TestCooperadCoalgebra:
 
     def test_construction(self):
         coalg = TrivialCoassCoalgebra()
-        assert coalg.cooperad_cls is CoAssociative
+        assert coalg.cooperad is CoAssociative
         assert coalg.module is not None
 
     def test_boundary_zero(self, trivial_coass_coalgebra):
@@ -415,7 +451,7 @@ class TestCobarCoalgebra:
 
     def test_single_leaf_degree(self, cobar):
         """Weight-0 element (single leaf) has degree = deg_V(v)."""
-        P = cobar.operad_cls
+        P = cobar.operad
         assert cobar.module.degree_on_basis((P.unit_key(), ((),))) == 0
 
     def test_weight1_binary_degree(self, cobar):
@@ -435,7 +471,7 @@ class TestCobarCoalgebra:
 
     def test_dalpha_on_leaf_expands(self, cobar):
         """d_α on a single leaf produces weight-1 cobar trees."""
-        P = cobar.operad_cls
+        P = cobar.operad
         elem = cobar.module((P.unit_key(), ((),)))
         result = cobar.module.d_alpha(elem)
         assert result != cobar.module.zero()
@@ -463,7 +499,7 @@ class TestCobarCoalgebra:
 
     def test_d_squared_zero_linear_combo(self, cobar_gf2):
         """d² = 0 on a linear combination of cobar elements."""
-        P = cobar_gf2.operad_cls
+        P = cobar_gf2.operad
         t1 = cobar_gf2.module((P.unit_key(), ((),)))
         c_dec = (1, 2)
         t2 = cobar_gf2.module((RootedTree(c_dec, 1, 2), ((), ())))

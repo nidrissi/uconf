@@ -1,7 +1,9 @@
-"""Regression tests for protocols."""
+"""Regression tests for the operad/cooperad base classes and protocols."""
+
+import pickle
 
 import pytest
-from sage.all import QQ
+from sage.all import GF, QQ, ZZ
 
 from uconf import (
     Associative,
@@ -11,100 +13,188 @@ from uconf import (
     CobarConstruction,
     CoCommutative,
     Commutative,
-    CooperadComponent,
+    ComponentBase,
+    Cooperad,
+    ElementBase,
     HadamardProduct,
     Lie,
-    OperadComponent,
+    Operad,
     ShiftedCooperad,
     ShiftedOperad,
     Surjection,
     SurjectionDual,
 )
+from uconf.core.cooperad import CooperadElement
 from uconf.core.quasi_planar import QuasiPlanarProtocol
 
+OPERADS = [
+    Surjection,
+    BarrattEccles,
+    Associative,
+    Commutative,
+    Lie,
+    ShiftedOperad(Lie, 1),
+    HadamardProduct(Surjection, Associative),
+    HadamardProduct(Lie, Commutative),
+    HadamardProduct(BarrattEccles, Surjection),
+    CobarConstruction(SurjectionDual),
+    CobarConstruction(CoAssociative),
+    CobarConstruction(CoCommutative),
+]
 
-@pytest.mark.parametrize("r", range(1, 5))
-@pytest.mark.parametrize(
-    "operad_cls",
-    [Surjection, BarrattEccles, Associative, Commutative, Lie],
-)
-def test_operad_protocol(operad_cls: type, r: int) -> None:
-    """Check that arity components satisfy the component-level protocol."""
-    assert isinstance(operad_cls(r, QQ), OperadComponent), (
-        f"{operad_cls.__name__} should satisfy OperadComponent."
-    )
-
-
-@pytest.mark.parametrize("r", range(1, 5))
-@pytest.mark.parametrize(
-    "operad_cls",
-    [Surjection, BarrattEccles, Associative],
-)
-def test_planar_operad_protocol(operad_cls: type, r: int) -> None:
-    """Check that arity components satisfy the component-level protocol."""
-    assert isinstance(operad_cls(r, QQ), QuasiPlanarProtocol), (
-        f"{operad_cls.__name__} should satisfy QuasiPlanarProtocol."
-    )
-
-
-@pytest.mark.parametrize("r", range(1, 5))
-@pytest.mark.parametrize(
-    "cooperad_cls",
-    [SurjectionDual, CoAssociative, CoCommutative],
-)
-def test_cooperad_protocol(cooperad_cls: type, r: int) -> None:
-    """Check that SurjectionDual components satisfy CooperadComponent."""
-    assert isinstance(cooperad_cls(r, QQ), CooperadComponent), (
-        f"{cooperad_cls.__name__} should satisfy CooperadComponent."
-    )
+COOPERADS = [
+    SurjectionDual,
+    CoAssociative,
+    CoCommutative,
+    ShiftedCooperad(SurjectionDual, 1),
+    BarConstruction(Surjection),
+    BarConstruction(Associative),
+    BarConstruction(Commutative),
+    BarConstruction(Lie),
+    BarConstruction(BarrattEccles),
+]
 
 
 @pytest.mark.parametrize("r", range(1, 5))
-@pytest.mark.parametrize(
-    "operad_cls",
-    [Surjection, Associative, Commutative, Lie, BarrattEccles],
-)
-def test_cooperad_protocol_bar(operad_cls: type, r: int) -> None:
-    """Check that the bar construction of Surjection satisfies CooperadComponent."""
-    BarP = BarConstruction(operad_cls)(r, QQ)
-    assert isinstance(BarP, CooperadComponent), (
-        f"BarConstruction({operad_cls.__name__}) should satisfy CooperadFactory."
-    )
+@pytest.mark.parametrize("operad", OPERADS)
+def test_operad_component(operad: Operad, r: int) -> None:
+    """Operads are ``Operad`` instances whose components point back to them."""
+    assert isinstance(operad, Operad)
+    assert not isinstance(operad, Cooperad)
+    component = operad(r, QQ)
+    assert isinstance(component, ComponentBase)
+    assert component.factory is operad
+    assert component.arity() == r
+    assert component.connectivity == operad.connectivity
+    assert isinstance(operad.unit(QQ), ElementBase)
 
 
 @pytest.mark.parametrize("r", range(1, 5))
-@pytest.mark.parametrize(
-    "cooperad_cls",
-    [SurjectionDual, CoAssociative, CoCommutative],
-)
-def test_operad_protocol_cobar(cooperad_cls: type, r: int) -> None:
-    """Check that the cobar construction of SurjectionDual satisfies CooperadComponent."""
-    OmegaP = CobarConstruction(cooperad_cls)(r, QQ)
-    assert isinstance(OmegaP, OperadComponent), (
-        f"CobarConstruction({cooperad_cls.__name__}) should satisfy OperadFactory."
-    )
+@pytest.mark.parametrize("cooperad", COOPERADS)
+def test_cooperad_component(cooperad: Cooperad, r: int) -> None:
+    """Cooperads are ``Cooperad`` instances whose elements carry the structure maps."""
+    assert isinstance(cooperad, Cooperad)
+    assert not isinstance(cooperad, Operad)
+    component = cooperad(r, QQ)
+    assert isinstance(component, ComponentBase)
+    assert component.factory is cooperad
+    assert issubclass(component.element_class, CooperadElement)
 
 
-@pytest.mark.parametrize("r", range(1, 5))
+@pytest.mark.parametrize("sequence", OPERADS + COOPERADS)
+def test_sequence_is_unique_and_picklable(sequence) -> None:
+    """Operads and their components survive pickling as the same objects."""
+    assert pickle.loads(pickle.dumps(sequence)) is sequence
+    component = sequence(2, QQ)
+    assert pickle.loads(pickle.dumps(component)) is component
+
+
 @pytest.mark.parametrize(
-    ("left_operad_cls", "right_operad_cls"),
+    "positional, by_keyword",
     [
-        (Surjection, Associative),
-        (Lie, Commutative),
-        (BarrattEccles, Surjection),
+        (ShiftedOperad(Lie, 1), ShiftedOperad(shift_degree=1, operad=Lie)),
+        (
+            ShiftedCooperad(CoAssociative, 1),
+            ShiftedCooperad(cooperad=CoAssociative, shift_degree=1),
+        ),
+        (
+            HadamardProduct(Lie, Surjection),
+            HadamardProduct(left_operad=Lie, right_operad=Surjection),
+        ),
+        (BarConstruction(Lie), BarConstruction(operad=Lie)),
+        (CobarConstruction(CoAssociative), CobarConstruction(cooperad=CoAssociative)),
     ],
 )
-def test_operad_protocol_hadamard(
-    left_operad_cls: type,
-    right_operad_cls: type,
-    r: int,
-) -> None:
-    """Check that Hadamard-product components satisfy OperadComponent."""
-    had_component = HadamardProduct(left_operad_cls, right_operad_cls)(r, QQ)
-    assert isinstance(had_component, OperadComponent), (
-        f"HadamardProduct({left_operad_cls.__name__}, {right_operad_cls.__name__}) "
-        "should satisfy OperadComponent."
+def test_sequence_constructor_keywords_preserve_identity(positional, by_keyword):
+    """Structure maps check the owning sequence by identity."""
+    assert by_keyword is positional
+    assert by_keyword(2, QQ) is positional(2, QQ)
+
+
+@pytest.mark.parametrize("r", range(1, 5))
+@pytest.mark.parametrize(
+    "operad",
+    [Surjection, BarrattEccles, Associative],
+)
+def test_planar_operad_protocol(operad: Operad, r: int) -> None:
+    """Check that arity components satisfy the quasi-planar protocol."""
+    assert isinstance(operad(r, QQ), QuasiPlanarProtocol), (
+        f"{operad.__name__} should satisfy QuasiPlanarProtocol."
     )
+
+
+def test_dual_components_reuse_primal_modules() -> None:
+    """The dual models are cooperads built on the primal graded modules."""
+    assert isinstance(CoAssociative(3, QQ), Associative.Component)
+    assert isinstance(CoCommutative(3, QQ), Commutative.Component)
+    assert isinstance(SurjectionDual(3, QQ), Surjection.Component)
+    assert CoAssociative(3, QQ) is not Associative(3, QQ)
+    assert CoAssociative(3, QQ).factory is CoAssociative
+    assert CoCommutative(3, QQ) is not Commutative(3, QQ)
+    assert CoCommutative(3, QQ).factory is CoCommutative
+
+
+@pytest.mark.parametrize(
+    "shift, sequence", [(ShiftedOperad, Associative), (ShiftedCooperad, CoAssociative)]
+)
+@pytest.mark.parametrize("source_ring, target_ring", [(QQ, QQ), (ZZ, QQ), (ZZ, GF(2))])
+def test_nested_shift_accepts_its_immediate_base(shift, sequence, source_ring, target_ring) -> None:
+    inner = shift(sequence, 1)
+    outer = shift(inner, 2)
+    target = outer(2, target_ring)
+    x = inner(2, source_ring)({(1, 2): source_ring(3), (2, 1): source_ring(2)})
+    expected = inner(2, target_ring)({(1, 2): target_ring(3), (2, 1): target_ring(2)})
+    for source in (x, outer(2, source_ring)(x)):
+        converted = target(source)
+        assert converted.parent() is target
+        assert converted.base_element() == expected
+        assert all(c.parent() is target_ring for _, c in converted)
+    with pytest.raises(TypeError):
+        target(inner(3, source_ring)((1, 2, 3)))
+    with pytest.raises(TypeError):
+        target(shift(sequence, 2)(2, source_ring)((1, 2)))
+
+
+def test_wrapper_constructors_and_cooperad_maps_check_ownership() -> None:
+    """Wrappers reject elements from different wrapper instances or arities."""
+    from uconf.core.trees import RootedTree
+
+    h1 = HadamardProduct(Lie, Surjection)
+    h2 = HadamardProduct(Surjection, Lie)
+    hx = h1(2, QQ)(((1,), (1, 2)))
+    with pytest.raises(TypeError):
+        h2(2, QQ)(hx)
+    with pytest.raises(TypeError):
+        h1(3, QQ)(hx)
+
+    s1 = ShiftedOperad(Lie, 1)
+    s2 = ShiftedOperad(Surjection, 1)
+    sx = s2(2, QQ)((1, 2))
+    with pytest.raises(TypeError):
+        s1(2, QQ)(sx)
+    with pytest.raises(TypeError):
+        s2(3, QQ)(sx)
+
+    sc1 = ShiftedCooperad(CoAssociative, 1)
+    sc2 = ShiftedCooperad(CoAssociative, 2)
+    scx = sc2(2, QQ)((1, 2))
+    with pytest.raises(TypeError):
+        sc1(2, QQ)(scx)
+    with pytest.raises(TypeError):
+        sc2(3, QQ)(scx)
+    with pytest.raises(TypeError):
+        sc1.counit(scx)
+    with pytest.raises(TypeError):
+        sc1.reduced(scx)
+    with pytest.raises(TypeError):
+        sc1.infinitesimal_cocompose(scx, 1, 1, 2)
+
+    # Shifted wrappers forward non-tuple basis keys (e.g. RootedTree) to base parent.
+    shifted_bar = ShiftedCooperad(BarConstruction(Lie), 1)
+    tree = RootedTree((1,), 1, 2)
+    elem = shifted_bar(2, QQ)(tree)
+    assert elem.parent() is shifted_bar(2, QQ)
+    assert list(elem.support()) == [tree]
 
 
 # ---------------------------------------------------------------------------
@@ -113,7 +203,7 @@ def test_operad_protocol_hadamard(
 
 
 @pytest.mark.parametrize(
-    ("operad_cls", "expected_key"),
+    ("operad", "expected_key"),
     [
         (Associative, (1,)),
         (Commutative, ()),
@@ -121,15 +211,15 @@ def test_operad_protocol_hadamard(
         (Surjection, (1,)),
     ],
 )
-def test_operad_class_unit_key(operad_cls: type, expected_key) -> None:
-    """unit_key() on operad classes returns the correct constant."""
-    assert operad_cls.unit_key() == expected_key, (
-        f"{operad_cls.__name__}.unit_key() should return {expected_key!r}."
+def test_operad_unit_key(operad: Operad, expected_key) -> None:
+    """unit_key() on operad instances returns the correct constant."""
+    assert operad.unit_key() == expected_key, (
+        f"{operad.__name__}.unit_key() should return {expected_key!r}."
     )
 
 
 @pytest.mark.parametrize(
-    ("operad_cls", "expected_key"),
+    ("operad", "expected_key"),
     [
         (Associative, (1,)),
         (Commutative, ()),
@@ -137,116 +227,114 @@ def test_operad_class_unit_key(operad_cls: type, expected_key) -> None:
         (Surjection, (1,)),
     ],
 )
-def test_operad_instance_unit_key(operad_cls: type, expected_key) -> None:
+def test_component_unit_key(operad: Operad, expected_key) -> None:
     """unit_key() on arity-1 component instances returns the same key."""
-    component = operad_cls(1, QQ)
+    component = operad(1, QQ)
     assert component.unit_key() == expected_key, (
-        f"{operad_cls.__name__}(1, QQ).unit_key() should return {expected_key!r}."
+        f"{operad.__name__}(1, QQ).unit_key() should return {expected_key!r}."
     )
 
 
 @pytest.mark.parametrize(
-    "operad_cls",
+    "operad",
     [Associative, Commutative, Lie, Surjection, BarrattEccles],
 )
-def test_unit_key_consistent_with_unit(operad_cls: type) -> None:
+def test_unit_key_consistent_with_unit(operad: Operad) -> None:
     """unit_key() should equal the sole basis key of unit()."""
-    unit_elem = operad_cls.unit(QQ)
+    unit_elem = operad.unit(QQ)
     support = list(unit_elem.support())
-    assert len(support) == 1, f"{operad_cls.__name__}.unit() should have exactly one basis key."
-    assert operad_cls.unit_key() == support[0], (
-        f"{operad_cls.__name__}.unit_key() should match the basis key of unit()."
+    assert len(support) == 1, f"{operad.__name__}.unit() should have exactly one basis key."
+    assert operad.unit_key() == support[0], (
+        f"{operad.__name__}.unit_key() should match the basis key of unit()."
     )
 
 
 @pytest.mark.parametrize(
-    ("cooperad_cls", "expected_key"),
+    ("cooperad", "expected_key"),
     [
         (CoAssociative, (1,)),
         (CoCommutative, ()),
         (SurjectionDual, (1,)),
     ],
 )
-def test_cooperad_unit_key(cooperad_cls: type, expected_key) -> None:
-    """unit_key() on cooperad classes returns the counit generator key."""
-    assert cooperad_cls.unit_key() == expected_key, (
-        f"{cooperad_cls.__name__}.unit_key() should return {expected_key!r}."
+def test_cooperad_unit_key(cooperad: Cooperad, expected_key) -> None:
+    """unit_key() on cooperad instances returns the counit generator key."""
+    assert cooperad.unit_key() == expected_key, (
+        f"{cooperad.__name__}.unit_key() should return {expected_key!r}."
     )
 
 
 @pytest.mark.parametrize(
-    "operad_cls",
+    "operad",
     [Surjection, Associative, Commutative, Lie, BarrattEccles],
 )
-def test_bar_construction_unit_key(operad_cls: type) -> None:
+def test_bar_construction_unit_key(operad: Operad) -> None:
     """BarConstruction unit_key is 1 (the single-leaf tree key)."""
-    bar = BarConstruction(operad_cls)
-    assert bar.unit_key() == 1, (
-        f"BarConstruction({operad_cls.__name__}).unit_key() should return 1."
-    )
+    bar = BarConstruction(operad)
+    assert bar.unit_key() == 1, f"BarConstruction({operad.__name__}).unit_key() should return 1."
     assert bar(1, QQ).unit_key() == 1
 
 
 @pytest.mark.parametrize(
-    "cooperad_cls",
+    "cooperad",
     [SurjectionDual, CoAssociative, CoCommutative],
 )
-def test_cobar_construction_unit_key(cooperad_cls: type) -> None:
+def test_cobar_construction_unit_key(cooperad: Cooperad) -> None:
     """CobarConstruction unit_key is 1 (the single-leaf tree key)."""
-    cobar = CobarConstruction(cooperad_cls)
+    cobar = CobarConstruction(cooperad)
     assert cobar.unit_key() == 1, (
-        f"CobarConstruction({cooperad_cls.__name__}).unit_key() should return 1."
+        f"CobarConstruction({cooperad.__name__}).unit_key() should return 1."
     )
     assert cobar(1, QQ).unit_key() == 1
 
 
 @pytest.mark.parametrize(
-    ("left_operad_cls", "right_operad_cls"),
+    ("left_operad", "right_operad"),
     [
         (Surjection, Associative),
         (Lie, Commutative),
     ],
 )
-def test_hadamard_unit_key(left_operad_cls: type, right_operad_cls: type) -> None:
+def test_hadamard_unit_key(left_operad: Operad, right_operad: Operad) -> None:
     """HadamardProduct unit_key is the pair of the factors' unit keys."""
-    had = HadamardProduct(left_operad_cls, right_operad_cls)
-    expected = (left_operad_cls.unit_key(), right_operad_cls.unit_key())
+    had = HadamardProduct(left_operad, right_operad)
+    expected = (left_operad.unit_key(), right_operad.unit_key())
     assert had.unit_key() == expected, (
-        f"HadamardProduct({left_operad_cls.__name__}, {right_operad_cls.__name__}).unit_key() "
+        f"HadamardProduct({left_operad.__name__}, {right_operad.__name__}).unit_key() "
         f"should return {expected!r}."
     )
     assert had(1, QQ).unit_key() == expected
 
 
 @pytest.mark.parametrize(
-    ("operad_cls", "shift", "expected_key"),
+    ("operad", "shift", "expected_key"),
     [
         (Surjection, 1, (1,)),
         (Lie, 2, ()),
         (Associative, 1, (1,)),
     ],
 )
-def test_shifted_operad_unit_key(operad_cls: type, shift: int, expected_key) -> None:
+def test_shifted_operad_unit_key(operad: Operad, shift: int, expected_key) -> None:
     """ShiftedOperad unit_key delegates to the underlying operad."""
-    shifted = ShiftedOperad(operad_cls, shift)
+    shifted = ShiftedOperad(operad, shift)
     assert shifted.unit_key() == expected_key, (
-        f"ShiftedOperad({operad_cls.__name__}, {shift}).unit_key() should return {expected_key!r}."
+        f"ShiftedOperad({operad.__name__}, {shift}).unit_key() should return {expected_key!r}."
     )
     assert shifted(1, QQ).unit_key() == expected_key
 
 
 @pytest.mark.parametrize(
-    ("cooperad_cls", "shift", "expected_key"),
+    ("cooperad", "shift", "expected_key"),
     [
         (SurjectionDual, 1, (1,)),
         (CoCommutative, 2, ()),
         (CoAssociative, 1, (1,)),
     ],
 )
-def test_shifted_cooperad_unit_key(cooperad_cls: type, shift: int, expected_key) -> None:
+def test_shifted_cooperad_unit_key(cooperad: Cooperad, shift: int, expected_key) -> None:
     """ShiftedCooperad unit_key delegates to the underlying cooperad."""
-    shifted = ShiftedCooperad(cooperad_cls, shift)
+    shifted = ShiftedCooperad(cooperad, shift)
     assert shifted.unit_key() == expected_key, (
-        f"ShiftedCooperad({cooperad_cls.__name__}, {shift}).unit_key() should return {expected_key!r}."
+        f"ShiftedCooperad({cooperad.__name__}, {shift}).unit_key() should return {expected_key!r}."
     )
     assert shifted(1, QQ).unit_key() == expected_key
