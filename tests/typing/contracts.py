@@ -14,6 +14,7 @@ from uconf import (
     CoAssociative,
     CobarConstruction,
     CoCommutative,
+    Commutative,
     HadamardProduct,
     Lie,
     ShiftedCooperad,
@@ -27,6 +28,7 @@ from uconf.models.associative import AssociativeElement
 from uconf.models.barratt_eccles import BarrattEcclesElement
 from uconf.models.coassociative import CoAssociativeComponent, CoAssociativeElement
 from uconf.models.cocommutative import CoCommutativeComponent, CoCommutativeElement
+from uconf.models.commutative import CommutativeElement
 from uconf.models.lie import LieComponent, LieElement
 from uconf.models.surjection import SurjectionElement
 from uconf.models.surjection_dual import SurjectionDualComponent, SurjectionDualElement
@@ -75,27 +77,39 @@ component._assoc_from_basis_key("wrong")  # pyright: ignore[reportArgumentType]
 # Dual components inherit the primal implementation but build cooperad elements.
 assoc = Associative(2, QQ).term((1, 2))
 assert_type(assoc, AssociativeElement)
+assert_type(Associative(2, QQ).factory.unit(QQ), AssociativeElement)
+assert_type(assoc.parent().factory.compose(assoc, 1, assoc), AssociativeElement)
+needs_cooperad(assoc.parent().factory)  # pyright: ignore[reportArgumentType]
 assoc.counit()  # pyright: ignore[reportAttributeAccessIssue]
 coassoc = CoAssociative(2, QQ)((1, 2))
 assert_type(coassoc, CoAssociativeElement)
 assert_type(coassoc.parent(), CoAssociativeComponent)
 assert_type(coassoc.permute([2, 1]).reduced(), CoAssociativeElement)
 coassoc.parent().factory.counit(coassoc)
+needs_operad(coassoc.parent().factory)  # pyright: ignore[reportArgumentType]
 coassoc.missing_attribute()  # pyright: ignore[reportAttributeAccessIssue]
 CoAssociative.counit(assoc)  # pyright: ignore[reportArgumentType]
 
+comm = Commutative(2, QQ)(())
+assert_type(Commutative(2, QQ).factory.unit(QQ), CommutativeElement)
+assert_type(comm.parent().factory.compose(comm, 1, comm), CommutativeElement)
 cocom = next(CoCommutative(2, QQ).basis_iter(0))
 assert_type(cocom, CoCommutativeElement)
 assert_type(cocom.parent(), CoCommutativeComponent)
 assert_type(cocom.parent().zero(), CoCommutativeElement)
+needs_cooperad(cocom.parent().factory)
 cocom.infinitesimal_cocompose(1, 1, 2)
 
-assert_type(Surjection(2, QQ)((1, 2)), SurjectionElement)
+surj = Surjection(2, QQ)((1, 2))
+assert_type(surj, SurjectionElement)
+assert_type(Surjection(2, QQ).factory.unit(QQ), SurjectionElement)
+assert_type(surj.parent().factory.compose(surj, 1, surj), SurjectionElement)
 dual = SurjectionDual(2, QQ).term((1, 2, 1))
 assert_type(dual, SurjectionDualElement)
 assert_type(dual.parent(), SurjectionDualComponent)
 assert_type(dual.parent().monomial((1, 2)), SurjectionDualElement)
 assert_type(dual.parent().boundary(dual), SurjectionDualElement)
+needs_cooperad(dual.parent().factory)
 assert_type(dual.reduced().complexity(), int)
 dual.missing_attribute()  # pyright: ignore[reportAttributeAccessIssue]
 

@@ -24,7 +24,8 @@ The differential on ``A ⊗ B`` is the tensor one::
 from __future__ import annotations
 
 import itertools
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
+from typing import Any
 
 from sage.all import cached_method, tensor
 
@@ -36,6 +37,8 @@ from uconf.algebraic.tree_module import (
 )
 from uconf.core.signs import get_on_basis, sign_from_exponent
 from uconf.wrappers.hadamard_operad import HadamardProduct
+
+type _BasisAction = Callable[[tuple, tuple], Iterable[tuple[Any, Any]]]
 
 
 class HadamardTensorAlgebra(OperadAlgebra):
@@ -125,7 +128,7 @@ class HadamardTensorAlgebra(OperadAlgebra):
                 sign_exponent += right_degree * left_degree
         koszul_sign = sign_from_exponent(sign_exponent)
 
-        left_fast = getattr(self.left_algebra, "_act_on_basis_inputs", None)
+        left_fast: _BasisAction | None = getattr(self.left_algebra, "_act_on_basis_inputs", None)
         if callable(left_fast):
             left_value = left_fast(tuple(left_op), tuple(left_keys))
         else:
@@ -133,7 +136,7 @@ class HadamardTensorAlgebra(OperadAlgebra):
                 left_op, [self.left_module.term(key) for key in left_keys]
             )
 
-        right_fast = getattr(self.right_algebra, "_act_on_basis_inputs", None)
+        right_fast: _BasisAction | None = getattr(self.right_algebra, "_act_on_basis_inputs", None)
         if callable(right_fast):
             right_value = right_fast(tuple(right_op), tuple(right_keys))
         else:

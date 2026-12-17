@@ -145,8 +145,8 @@ class TestTorusActionAgainstFirstPrinciples:
         ("a", "a"): "γ",
     }
 
-    @staticmethod
     @pytest.fixture(scope="class")
+    @staticmethod
     def cochains():
         C = SimplicialCochains(N=1, base_ring=QQ)
         # q*: N*(S¹) ↪ N*(Δ¹) for the quotient Δ¹ ↠ S¹ = Δ¹/∂Δ¹.

@@ -32,7 +32,7 @@ Reference: Loday-Vallette "Algebraic Operads", Section 5.8.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, ClassVar
 
 from sage.all import (
@@ -151,8 +151,7 @@ class CofreeCoalgebraModule(CombinatorialFreeModule):
         comp = c_elem.parent()
         M = self._inner_module
         identity_tuple = tuple(range(1, n + 1))
-        if n > 1:
-            degrees = [M.degree_on_basis(m_tuple[j]) for j in range(n)]
+        degrees = [M.degree_on_basis(m_tuple[j]) for j in range(n)] if n > 1 else []
         result_dict = {}
         R = self.base_ring()
         zero = R.zero()
@@ -164,7 +163,9 @@ class CofreeCoalgebraModule(CombinatorialFreeModule):
                 planarized = comp.planarize(comp.term(c_key))
             for (c_planar_key, sigma_key), pl_coeff in planarized:
                 sigma_tuple = tuple(int(s) for s in sigma_key)
-                permute_leaf_tuple = getattr(comp, "_leaf_tensor_permutation_from_planarize", None)
+                permute_leaf_tuple: Callable[[tuple[int, ...]], tuple[int, ...]] | None = getattr(
+                    comp, "_leaf_tensor_permutation_from_planarize", None
+                )
                 if callable(permute_leaf_tuple):
                     leaf_perm = tuple(int(s) for s in permute_leaf_tuple(sigma_tuple))
                 else:

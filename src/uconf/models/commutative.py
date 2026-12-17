@@ -7,13 +7,13 @@ differential. Arity ``0`` is the zero module.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from uconf.core.component import ComponentBase, ElementBase, SymmetricSequence
 from uconf.core.operad import Operad
 
 
-class CommutativeElement(ElementBase["CommutativeComponent[CommutativeElement]"]):
+class CommutativeElement(ElementBase["_CommutativeOperadComponent"]):
     """Elements of a fixed-arity commutative component."""
 
     def permute(self, sigma) -> Self:
@@ -60,10 +60,19 @@ class CommutativeComponent[E: CommutativeElement](ComponentBase[E]):
         return "\\mu_{" + str(self.arity()) + "}"
 
 
-class CommutativeOperad(Operad[CommutativeComponent[CommutativeElement]]):
+if TYPE_CHECKING:
+    # Only the primal specialization has an operad as its owner.
+    class _CommutativeOperadComponent(CommutativeComponent[CommutativeElement]):
+        @property
+        def factory(self) -> CommutativeOperad: ...
+else:
+    _CommutativeOperadComponent = CommutativeComponent
+
+
+class CommutativeOperad(Operad[_CommutativeOperadComponent]):
     """The commutative operad ``Com``; use the instance :data:`Commutative`."""
 
-    Component = CommutativeComponent
+    Component = _CommutativeOperadComponent
     Element = CommutativeElement
 
     name = "Com"

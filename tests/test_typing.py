@@ -1,4 +1,4 @@
-"""Check the Sage stub contracts, including expected type errors."""
+"""Check the source tree and Sage stub contracts, including expected type errors."""
 
 import subprocess
 import sys
@@ -35,6 +35,7 @@ def test_sage_typing_contracts():
             "pyright",
             "--pythonpath",
             sys.executable,
+            "src",
             "tests/typing/contracts.py",
             "typings",
         ],

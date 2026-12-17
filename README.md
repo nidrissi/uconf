@@ -117,8 +117,8 @@ uv run python -m compileall -q src tests
 Local Sage stubs in `typings/` let Pyright distinguish operads from cooperads,
 check element attributes, and preserve cached-method signatures and cache
 helpers. These stubs affect static checking only; Sage supplies the runtime
-implementations. Run `uv run pytest tests/test_typing.py` to check both valid
-calls and intentionally invalid calls that Pyright must reject.
+implementations. Run `uv run pytest tests/test_typing.py` to check the source
+tree, the stubs, and examples of calls that Pyright must accept or reject.
 
 ## HTML documentation
 

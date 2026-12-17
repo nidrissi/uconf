@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Iterator
-from typing import Self, cast
+from typing import TYPE_CHECKING, Self, cast
 
 from sage.all import (
     Family,
@@ -21,7 +21,7 @@ from uconf.core.component import ComponentBase, ElementBase, SymmetricSequence
 from uconf.core.operad import Operad
 
 
-class AssociativeElement(ElementBase["AssociativeComponent[AssociativeElement]"]):
+class AssociativeElement(ElementBase["_AssociativeOperadComponent"]):
     """Elements of a fixed-arity associative component."""
 
     def planarize(self):
@@ -128,10 +128,19 @@ class AssociativeComponent[E: AssociativeElement](ComponentBase[E]):
         return tuple(result)
 
 
-class AssociativeOperad(Operad[AssociativeComponent[AssociativeElement]]):
+if TYPE_CHECKING:
+    # Only the primal specialization has an operad as its owner.
+    class _AssociativeOperadComponent(AssociativeComponent[AssociativeElement]):
+        @property
+        def factory(self) -> AssociativeOperad: ...
+else:
+    _AssociativeOperadComponent = AssociativeComponent
+
+
+class AssociativeOperad(Operad[_AssociativeOperadComponent]):
     """The associative operad ``Ass``; use the instance :data:`Associative`."""
 
-    Component = AssociativeComponent
+    Component = _AssociativeOperadComponent
     Element = AssociativeElement
 
     name = "Ass"

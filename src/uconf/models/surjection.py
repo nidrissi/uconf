@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from uconf.models.barratt_eccles import BarrattEcclesElement
 
 
-class SurjectionElement(ElementBase["SurjectionComponent[SurjectionElement]"]):
+class SurjectionElement(ElementBase["_SurjectionOperadComponent"]):
     """Elements of a fixed-arity surjection component."""
 
     def planarize(self):
@@ -237,7 +237,16 @@ class SurjectionComponent[E: SurjectionElement](ComponentBase[E]):
         return res
 
 
-class SurjectionOperad(Operad[SurjectionComponent[SurjectionElement]]):
+if TYPE_CHECKING:
+    # Only the primal specialization has an operad as its owner.
+    class _SurjectionOperadComponent(SurjectionComponent[SurjectionElement]):
+        @property
+        def factory(self) -> SurjectionOperad: ...
+else:
+    _SurjectionOperadComponent = SurjectionComponent
+
+
+class SurjectionOperad(Operad[_SurjectionOperadComponent]):
     r"""The surjection operad; use the instance :data:`Surjection`.
 
     In arity ``n``, basis elements are tuples ``u`` with values in ``{1, ..., n}`` that are
@@ -256,7 +265,7 @@ class SurjectionOperad(Operad[SurjectionComponent[SurjectionElement]]):
         1
     """
 
-    Component = SurjectionComponent
+    Component = _SurjectionOperadComponent
     Element = SurjectionElement
 
     name = "𝒳"

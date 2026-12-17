@@ -30,7 +30,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from itertools import combinations
 from itertools import product as iter_product
-from typing import Any, Literal
+from typing import Any, Literal, cast, overload
 
 from sage.all import cached_function
 
@@ -469,7 +469,9 @@ def split_at_vertex(
     return (tree_top, placeholder, tree_bot)
 
 
-def validate_tree(tree, arity: int, operad, base_ring) -> RootedTree | Literal[1] | None:
+def validate_tree(
+    tree: RootedTree | int, arity: int, operad, base_ring
+) -> RootedTree | Literal[1] | None:
     """Validate a tree for use in bar/cobar constructions.
 
     Checks:
@@ -492,7 +494,7 @@ def validate_tree(tree, arity: int, operad, base_ring) -> RootedTree | Literal[1
         raise ValueError(f"Invalid leaves: {tree_leaves}, should be {set(range(1, arity + 1))}")
 
     # Validate all internal vertices
-    def validate_vertex(node):
+    def validate_vertex(node: RootedTree | int) -> RootedTree | int | None:
         if isinstance(node, int):
             return node
 
@@ -527,7 +529,8 @@ def validate_tree(tree, arity: int, operad, base_ring) -> RootedTree | Literal[1
             return node
         return RootedTree(clean_dec, *new_children)
 
-    return validate_vertex(tree)
+    # A leaf root was handled above. Only recursive calls can return a leaf.
+    return cast(RootedTree | None, validate_vertex(tree))
 
 
 def enumerate_planar_trees_in_degree(
@@ -707,7 +710,17 @@ def tree_to_latex(
     return f"\\left({dec_str}; {children_str}\\right)"
 
 
-def copy_tree_structure(old_tree, new_decorations: list[tuple]) -> RootedTree:
+@overload
+def copy_tree_structure(old_tree: int, new_decorations: list[tuple]) -> int: ...
+
+
+@overload
+def copy_tree_structure(old_tree: RootedTree, new_decorations: list[tuple]) -> RootedTree: ...
+
+
+def copy_tree_structure(
+    old_tree: RootedTree | int, new_decorations: list[tuple]
+) -> RootedTree | int:
     """Create a tree with the same structure but new decorations.
 
     ``new_decorations`` should be in DFS order matching ``vertices_dfs(old_tree)``.

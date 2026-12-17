@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from sage.all import (
     Family,
     Integer,
-    Permutations,
     SymmetricGroup,
     SymmetricGroupAlgebra,
     cached_method,
@@ -21,7 +20,16 @@ from uconf.core.component import ComponentBase, ElementBase
 from uconf.core.operad import Operad
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sage.combinat.permutation import Permutations as _Permutations
+
     from uconf.models.surjection import SurjectionElement
+
+    # Sage accepts a multiset in __classcall_private__, before __init__ runs.
+    Permutations: Callable[[list[int]], _Permutations]
+else:
+    from sage.all import Permutations
 
 
 class BarrattEcclesElement(ElementBase["BarrattEcclesComponent"]):
