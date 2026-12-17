@@ -8,7 +8,7 @@ elements *directly*, without materializing the full basis first.
 
 Construction-aware samplers:
 
-- :func:`random_surjection` — random surjection via rejection sampling.
+- :func:`random_surjection` — random surjection by sampling a word and its labels.
 - :func:`random_planar_surjection` — random *planar* surjection.
 - :func:`random_sphere_admissible_surjection` — sphere-admissible
   surjection via direct construction.
@@ -151,7 +151,7 @@ def _connectivity_effective(
 
 
 def _is_basis_feasible(
-    parent: Any,
+    parent: object,
     degree: int,
     *,
     weight: int | None = None,
@@ -169,17 +169,26 @@ def _is_basis_feasible(
     Used to short-circuit the sampling retry loops when the input is
     mathematically impossible.
     """
+    # Strip shifts before checking feasibility in the underlying component.
+    if isinstance(parent, (ShiftedOperad.Component, ShiftedCooperad.Component)):
+        inner_deg = degree - parent.factory.shift_degree * (parent.arity() - 1)
+        return _is_basis_feasible(
+            parent.base_parent(),
+            inner_deg,
+            weight=weight,
+            sphere_nontrivial=sphere_nontrivial,
+            sphere_dim=sphere_dim,
+        )
+
+    if isinstance(parent, ComponentBase) and parent.arity() == 0:
+        return False
+
     # --- Degree-concentrated leaf types ---
-    if isinstance(parent, (Associative.Component, Commutative.Component)):
-        return degree == 0
-    # Lie is degree-0 at every arity; check after Associative/Commutative in
-    # case of shared class hierarchy (none currently, but defensive).
-    if isinstance(parent, Lie.Component):
+    if isinstance(parent, (Associative.Component, Commutative.Component, Lie.Component)):
         return degree == 0
 
     if isinstance(parent, SurjectionDual.Component):
-        # Dual lives in non-positive degrees.
-        return degree <= 0
+        return degree == 0 if parent.arity() == 1 else degree <= 0
 
     if isinstance(parent, Surjection.Component):
         n = parent._arity
@@ -208,18 +217,6 @@ def _is_basis_feasible(
         if N is None:
             return degree <= 0
         return -N <= degree <= 0
-
-    # --- Wrappers: recurse with adjusted degree ---
-    if isinstance(parent, (ShiftedOperad.Component, ShiftedCooperad.Component)):
-        n = parent.arity()
-        inner_deg = degree - parent.factory.shift_degree * (n - 1)
-        return _is_basis_feasible(
-            parent.base_parent(),
-            inner_deg,
-            weight=weight,
-            sphere_nontrivial=sphere_nontrivial,
-            sphere_dim=sphere_dim,
-        )
 
     if isinstance(parent, HadamardProduct.Component):
         return _hadamard_feasibility(
@@ -428,34 +425,15 @@ def random_surjection_key(n: int, degree: int, rng: Random) -> tuple[int, ...] |
     with values in ``{1, …, n}`` that is surjective and has no consecutive
     equal entries.
 
-    Uses rejection sampling: generate a random tuple and check validity.
-    Returns ``None`` if no valid surjection is found after a limited number
-    of attempts (unlikely for small *n* and *d*).
+    Choose a word uniformly, then permute its labels independently. This
+    avoids rejecting almost all candidates at large arity and low degree.
     """
-    if n < 1 or degree < 0:
+    word = random_planar_surjection_key(n, degree, rng)
+    if word is None:
         return None
-    if n == 1:
-        return (1,) if degree == 0 else None
-
-    length = n + degree
-    if length < n:
-        return None
-
-    values = list(range(1, n + 1))
-    max_attempts = 2000
-
-    for _ in range(max_attempts):
-        # Build a random tuple with no consecutive repeats
-        result = [rng.choice(values)]
-        for _ in range(length - 1):
-            choices = [v for v in values if v != result[-1]]
-            result.append(rng.choice(choices))
-        t = tuple(result)
-        # Check surjectivity
-        if len(set(t)) == n:
-            return t
-
-    return None
+    labels = list(range(1, n + 1))
+    rng.shuffle(labels)
+    return tuple(labels[i - 1] for i in word)
 
 
 def random_surjection(n: int, degree: int, base_ring, rng: Random):
@@ -477,28 +455,41 @@ def random_planar_surjection_key(n: int, degree: int, rng: Random) -> tuple[int,
     A surjection is planar when the first occurrences of ``1, 2, …, n``
     appear in increasing order of position.
 
-    Uses rejection sampling with planarity filter.
+    Draw one uniform rank and decode it using counts of possible suffixes.
+    This needs O(n * degree) counts and never lists the basis.
     """
     if n < 1 or degree < 0:
         return None
     if n == 1:
         return (1,) if degree == 0 else None
+    if degree == 0:
+        return tuple(range(1, n + 1))
 
-    max_attempts = 5000
-    for _ in range(max_attempts):
-        key = random_surjection_key(n, degree, rng)
-        if key is None:
-            continue
-        # Check planarity: first occurrences must be in order 1, 2, ..., n
-        first_occ = {}
-        for i, v in enumerate(key):
-            if v not in first_occ:
-                first_occ[v] = i
-        positions = [first_occ[v] for v in range(1, n + 1)]
-        if positions == sorted(positions):
-            return key
+    # After seeing s labels with r repeats left, the next letter is either
+    # s + 1 (if available) or any of the s - 1 old labels other than the last.
+    # With no repeats left, the remaining labels must appear in order.
+    counts = [[0] * (degree + 1) for _ in range(n + 2)]
+    for s in range(n, 0, -1):
+        counts[s][0] = 1
+        for r in range(1, degree + 1):
+            counts[s][r] = counts[s + 1][r] + (s - 1) * counts[s][r - 1]
 
-    return None
+    rank = rng.randrange(counts[1][degree])
+    word = [1]
+    seen = 1
+    repeats = degree
+    while repeats:
+        fresh = counts[seen + 1][repeats]
+        if rank < fresh:
+            seen += 1
+            word.append(seen)
+        else:
+            repeats -= 1
+            index, rank = divmod(rank - fresh, counts[seen][repeats])
+            # Map the zero-based index to 1..seen, skipping the previous letter.
+            word.append(index + 1 if index + 1 < word[-1] else index + 2)
+    word.extend(range(seen + 1, n + 1))
+    return tuple(word)
 
 
 def random_planar_surjection(n: int, degree: int, base_ring, rng: Random):
@@ -676,13 +667,13 @@ def sphere_nontrivial_operad_basis_iter(
 # ---------------------------------------------------------------------------
 
 
-def random_lie_key(n: int, rng: Random) -> tuple[int, ...]:
+def random_lie_key(n: int, rng: Random) -> tuple[int, ...] | None:
     """Return a random Lie basis key at arity ``n``.
 
     Lie basis keys are permutations of ``(1, …, n−1)`` (Lyndon/PBW basis).
     """
-    if n <= 1:
-        return ()
+    if n < 1:
+        return None
     values = list(range(1, n))
     rng.shuffle(values)
     return tuple(values)
@@ -691,8 +682,7 @@ def random_lie_key(n: int, rng: Random) -> tuple[int, ...]:
 def random_lie_element(n: int, base_ring, rng: Random):
     """Generate a random Lie operad basis element at arity ``n``."""
     key = random_lie_key(n, rng)
-    parent = Lie(n, base_ring)
-    return parent.term(key)
+    return Lie(n, base_ring).term(key) if key is not None else None
 
 
 # ---------------------------------------------------------------------------
@@ -782,8 +772,12 @@ def _random_operad_element(
     ):
         return None
 
-    # SurjectionDual inherits the primal component but has its own basis iterator.
     sequence = parent.factory
+    if sequence is SurjectionDual:
+        # The dual uses the same words in opposite degrees, in its own parent.
+        key = random_surjection_key(n, -degree, rng)
+        return parent(key) if key is not None else None
+
     if sequence is Surjection:
         if sphere_nontrivial:
             if sphere_dim is None:
@@ -795,10 +789,7 @@ def _random_operad_element(
         return random_barratt_eccles_element(n, degree, R, rng)
 
     if sequence is Lie:
-        if degree != 0:
-            return None
-        key = random_lie_key(n, rng)
-        return parent.term(key)
+        return random_lie_element(n, R, rng)
 
     if isinstance(sequence, (ShiftedOperad, ShiftedCooperad)):
         shift = sequence.shift_degree
@@ -2010,7 +2001,7 @@ def sample_basis(
         return rng.sample(full, k)
 
     # Try construction-aware dispatch first
-    direct_sampler = _get_direct_sampler(parent, sphere_nontrivial=sphere_nontrivial)
+    direct_sampler = _get_direct_sampler(parent)
     if direct_sampler is not None:
         return _sample_via_direct(
             direct_sampler,
@@ -2066,17 +2057,17 @@ def _direct_sampler_retry_budget(k: int) -> int:
     return max(8, k, min(2 * k, 40))
 
 
-def _get_direct_sampler(parent, *, sphere_nontrivial: bool):
+def _get_direct_sampler(parent):
     """Select the sampler for this component or module, if available."""
     if isinstance(parent, ComponentBase):
         sequence = parent.factory
-        if sequence in (Surjection, BarrattEccles, Lie) or isinstance(
+        if sequence in (Surjection, SurjectionDual, BarrattEccles, Lie) or isinstance(
             sequence, (BarConstruction, CobarConstruction, HadamardProduct)
         ):
             return "sequence"
-        # A shifted component's full basis would bypass its base's filter.
-        if sphere_nontrivial and isinstance(sequence, (ShiftedOperad, ShiftedCooperad)):
-            return "sequence"
+        if isinstance(sequence, (ShiftedOperad, ShiftedCooperad)):
+            # Preserve the base's direct sampler through nested shifts.
+            return _get_direct_sampler(parent.base_parent())
         return None
     # Check tree module before free/cofree since BarAlgebra/CobarCoalgebra
     # inherit from those

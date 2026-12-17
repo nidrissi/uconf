@@ -34,6 +34,7 @@ Basis sizes (for reference):
   Bar dim=2: w1 d0:1 | w2 d0:1,d1+:2 | w3 d-1:4..d7:1234 | w4 d-2:21..d0:462
 """
 
+from itertools import product
 from random import Random
 
 import pytest
@@ -901,6 +902,30 @@ class TestLayer3_ΩBH_Kd:
 # ===========================================================================
 
 
+def _sample_sphere_operations(layers, dim, arity, count, rng, *, extra_degree=0, tensor=False):
+    """Sample a nonempty sphere-admissible slice of P = ΩB(s⁻¹Lie ⊙ S) or S ⊙ P."""
+    # Each S contributes dim * (arity - 1). The Lie shift subtracts
+    # arity - 1, and a bar corolla at each cobar vertex cancels its shift.
+    # Each extra bar vertex raises the degree by one.
+    degree = (dim - 1) * (arity - 1) + extra_degree
+    operad = layers.OBXsLie
+    if tensor:
+        degree += dim * (arity - 1)
+        operad = layers.tensor_alg.operad
+    component = operad(arity, layers.bar.module.base_ring())
+    operations = sample_basis(component, degree, count, rng, sphere_nontrivial=True, sphere_dim=dim)
+    assert operations, f"Empty sphere-admissible sample for {component} at {degree=}, {dim=}"
+    assert all(p.parent() is component and p.degree() == degree for p in operations)
+    return operations
+
+
+def _tensor_action_inputs(ta, rng):
+    """Include both weights so that the action can use distinct inputs."""
+    pool = sample_algebra_pool(ta, k_per_bucket=1, rng=rng, weights=(1, 2), deg_range=range(4))
+    assert len(pool) >= 4
+    return pool
+
+
 class TestLayer4_S_ΩBH_Kd:
     """Hadamard tensor algebra (sphere cochains ⊗ free algebra)."""
 
@@ -929,37 +954,20 @@ class TestLayer4_S_ΩBH_Kd:
     class TestAssociativityAction:
         """γ(p ∘_1 q; a, a, a) = γ(p; γ(q; a, a), a)."""
 
-        @pytest.mark.parametrize("p_deg", [-1, 0, 1, 2])
-        def test_algebra_associative(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        def test_algebra_associative(self, dim, layers: ConfigurationLayers, rng):
             ta = layers.tensor_alg
             mod = ta.module
-            R = layers.bar.module.base_ring()
             Q = ta.operad
-            Q2 = Q(2, R)
-            if not list(Q2.graded_basis(p_deg)):
-                pytest.skip(f"No Q(2) elements at degree {p_deg}")
-            w1 = []
-            for d_try in range(-1, 4):
-                w1.extend(ta.graded_basis_by_weight(d_try, 1))
-            if not w1:
-                pytest.skip("No weight-1 elements")
+            operations = _sample_sphere_operations(layers, dim, 2, 4, rng, tensor=True)
+            w1 = _sample_weight1_pool(ta, rng)
+            assert w1
             a, b, c = rng.choices(w1, k=3)
-            for p in _sample_basis_or_skip(
-                Q2, p_deg, 2, rng, sphere_nontrivial=True, sphere_dim=dim
-            ):
-                for q in _sample_basis_or_skip(
-                    Q2, p_deg, 2, rng, sphere_nontrivial=True, sphere_dim=dim
-                ):
+            for p in operations:
+                for q in operations:
                     lhs = ta.act(Q.compose(p, 1, q), [a, b, c])
                     rhs = ta.act(p, [ta.act(q, [a, b]), c])
                     assert _as_dict(lhs) == _as_dict(rhs)
 
-            for p in _sample_basis_or_skip(
-                Q2, p_deg, 2, rng, sphere_nontrivial=True, sphere_dim=dim
-            ):
-                for q in _sample_basis_or_skip(
-                    Q2, p_deg, 2, rng, sphere_nontrivial=True, sphere_dim=dim
-                ):
                     lhs = ta.act(Q.compose(p, 2, q), [a, b, c])
                     rhs = ta.act(p, [a, ta.act(q, [b, c])])
                     # a.degree() doesn't exist on CombinatorialFreeModule_Tensor
@@ -971,47 +979,32 @@ class TestLayer4_S_ΩBH_Kd:
         """d(γ(p; a₁, a₂)) = γ(dp; a₁, a₂)
         + (-1)^|p| γ(p; da₁, a₂) + (-1)^{|p|+|a₁|} γ(p; a₁, da₂)."""
 
-        @pytest.mark.parametrize("p_deg", [-1, 0])
-        def test_leibniz(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        def test_leibniz(self, dim, layers: ConfigurationLayers, rng):
             ta = layers.tensor_alg
-            R = layers.bar.module.base_ring()
-            Q = ta.operad
-            Q2 = Q(2, R)
-            if not list(Q2.graded_basis(p_deg)):
-                pytest.skip(f"No Q(2) elements at degree {p_deg}")
-            w1 = []
-            for d_try in range(-1, 4):
-                w1.extend(ta.graded_basis_by_weight(d_try, 1))
-            if not w1:
-                pytest.skip("No weight-1 elements")
-            a = w1[0]
-            for p in _sample_basis_or_skip(
-                Q2, p_deg, 2, rng, sphere_nontrivial=True, sphere_dim=dim
-            ):
-                lhs = ta.boundary(ta.act(p, [a, a]))
-                rhs = ta.act(p.boundary(), [a, a])
+            pool = _tensor_action_inputs(ta, rng)
+            # Repeated inputs alone give a zero boundary in characteristic two.
+            saw_nonzero = False
+            for p in _sample_sphere_operations(layers, dim, 2, 4, rng, tensor=True):
                 p_deg_val = p.degree()
-                da = ta.boundary(a)
-                a_deg = ta.module.degree_on_basis(next(iter(a.monomial_coefficients())))
-                rhs += sign_from_exponent(p_deg_val) * ta.act(p, [da, a])
-                rhs += sign_from_exponent(p_deg_val + a_deg) * ta.act(p, [a, da])
-                assert _as_dict(lhs) == _as_dict(rhs)
+                for a, b in product(pool, repeat=2):
+                    lhs = ta.boundary(ta.act(p, [a, b]))
+                    rhs = ta.act(p.boundary(), [a, b])
+                    da, db = ta.boundary(a), ta.boundary(b)
+                    a_deg = _elem_degree(ta.module, a)
+                    rhs += sign_from_exponent(p_deg_val) * ta.act(p, [da, b])
+                    rhs += sign_from_exponent(p_deg_val + a_deg) * ta.act(p, [a, db])
+                    assert _as_dict(lhs) == _as_dict(rhs)
+                    saw_nonzero |= bool(lhs)
+            assert saw_nonzero
 
     class TestEquivariance:
         """γ(p·σ; a₁,...,aₙ) = ε(σ⁻¹; a) · γ(p; a_{σ⁻¹(1)},...,a_{σ⁻¹(n)})."""
 
-        @pytest.mark.parametrize("p_deg", [-1, 0, 1, 2])
-        def test_equivariance_arity2(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        def test_equivariance_arity2(self, dim, layers: ConfigurationLayers, rng):
             ta = layers.tensor_alg
             mod = ta.module
-            R = layers.bar.module.base_ring()
-            Q = ta.operad
-            Q2 = Q(2, R)
-            if not list(Q2.graded_basis(p_deg)):
-                pytest.skip(f"No Q(2) elements at degree {p_deg}")
-            pool = sample_algebra_pool(ta, k_per_bucket=30, rng=rng, deg_range=range(-1, 4))
-            if len(pool) < 2:
-                pytest.skip("Not enough algebra elements")
+            operations = _sample_sphere_operations(layers, dim, 2, 4, rng, tensor=True)
+            pool = _tensor_action_inputs(ta, rng)
             for _ in range(6):
                 inputs = rng.choices(pool, k=2)
                 degrees = [_elem_degree(mod, e) for e in inputs]
@@ -1021,25 +1014,19 @@ class TestLayer4_S_ΩBH_Kd:
                     sigma_0idx = [sigma_inv(i) - 1 for i in range(1, 3)]
                     koszul = koszul_sign_of_permutation(sigma_0idx, degrees)
                     permuted = [inputs[sigma_inv(i) - 1] for i in range(1, 3)]
-                    for p in _sample_basis_or_skip(
-                        Q2, p_deg, 3, rng, sphere_nontrivial=True, sphere_dim=dim
-                    ):
+                    for p in operations:
                         lhs = ta.act(p.permute(sl), inputs)
                         rhs = koszul * ta.act(p, permuted)
                         assert _as_dict(lhs) == _as_dict(rhs)
 
-        @pytest.mark.parametrize("p_deg", [-2, -1, 0])
-        def test_equivariance_arity3(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        @pytest.mark.parametrize("extra_degree", [0, 1])
+        def test_equivariance_arity3(self, extra_degree, dim, layers: ConfigurationLayers, rng):
             ta = layers.tensor_alg
             mod = ta.module
-            R = layers.bar.module.base_ring()
-            Q = ta.operad
-            Q3 = Q(3, R)
-            if not list(Q3.graded_basis(p_deg)):
-                pytest.skip(f"No Q(3) elements at degree {p_deg}")
-            pool = sample_algebra_pool(ta, k_per_bucket=30, rng=rng, deg_range=range(-1, 4))
-            if len(pool) < 3:
-                pytest.skip("Not enough algebra elements")
+            operations = _sample_sphere_operations(
+                layers, dim, 3, 12, rng, extra_degree=extra_degree, tensor=True
+            )
+            pool = _tensor_action_inputs(ta, rng)
             for _ in range(4):
                 inputs = rng.choices(pool, k=3)
                 degrees = [_elem_degree(mod, e) for e in inputs]
@@ -1048,43 +1035,31 @@ class TestLayer4_S_ΩBH_Kd:
                     sigma_0idx = [sigma(i) - 1 for i in range(1, 4)]
                     koszul = koszul_sign_of_permutation(sigma_0idx, degrees)
                     permuted = [inputs[sigma(i) - 1] for i in range(1, 4)]
-                    for p in _sample_basis_or_skip(
-                        Q3, p_deg, 12, rng, sphere_nontrivial=True, sphere_dim=dim
-                    ):
+                    for p in operations:
                         lhs = ta.act(p.permute(sl), inputs)
                         rhs = koszul * ta.act(p, permuted)
                         assert _as_dict(lhs) == _as_dict(rhs)
 
-        @pytest.mark.parametrize("p_deg", [-3, -2, -1, 0])
-        def test_equivariance_arity4(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        @pytest.mark.parametrize("extra_degree", [0, 1, 2])
+        def test_equivariance_arity4(self, extra_degree, dim, layers: ConfigurationLayers, rng):
             ta = layers.tensor_alg
             mod = ta.module
-            R = layers.bar.module.base_ring()
-            Q = ta.operad
-            Q4 = Q(4, R)
-            # Use sample_basis as a fast existence probe instead of materializing
-            # the full Q4 basis (which is expensive for Hadamard products of complex operads).
-            p_sample = sample_basis(Q4, p_deg, 4, rng, sphere_nontrivial=True, sphere_dim=dim)
-            if not p_sample:
-                pytest.skip(f"No sphere-admissible Q(4) elements at degree {p_deg}")
-            pool = sample_algebra_pool(ta, k_per_bucket=30, rng=rng, deg_range=range(-1, 4))
-            if len(pool) < 4:
-                pytest.skip("Not enough algebra elements")
-            # Sample a subset of S4 permutations instead of all 24 to bound cost.
-            all_perms = list(SymmetricGroup(4))
-            perms = _sample(all_perms, min(6, len(all_perms)), rng)
-            for _ in range(1):
-                inputs = rng.choices(pool, k=4)
-                degrees = [_elem_degree(mod, e) for e in inputs]
-                for sigma in perms:
-                    sl = list(sigma.tuple())
-                    sigma_0idx = [sigma(i) - 1 for i in range(1, 5)]
-                    koszul = koszul_sign_of_permutation(sigma_0idx, degrees)
-                    permuted = [inputs[sigma(i) - 1] for i in range(1, 5)]
-                    for p in p_sample:
-                        lhs = ta.act(p.permute(sl), inputs)
-                        rhs = koszul * ta.act(p, permuted)
-                        assert _as_dict(lhs) == _as_dict(rhs)
+            operations = _sample_sphere_operations(
+                layers, dim, 4, 4, rng, extra_degree=extra_degree, tensor=True
+            )
+            pool = _tensor_action_inputs(ta, rng)
+            perms = _sample(list(SymmetricGroup(4)), 6, rng)
+            inputs = rng.choices(pool, k=4)
+            degrees = [_elem_degree(mod, e) for e in inputs]
+            for sigma in perms:
+                sl = list(sigma.tuple())
+                sigma_0idx = [sigma(i) - 1 for i in range(1, 5)]
+                koszul = koszul_sign_of_permutation(sigma_0idx, degrees)
+                permuted = [inputs[sigma(i) - 1] for i in range(1, 5)]
+                for p in operations:
+                    lhs = ta.act(p.permute(sl), inputs)
+                    rhs = koszul * ta.act(p, permuted)
+                    assert _as_dict(lhs) == _as_dict(rhs)
 
 
 # ===========================================================================
@@ -1100,20 +1075,16 @@ class TestLayer4h_comodule_morphism:
     class TestChainMap:
         """φ(dp) = d(φ(p)) — the morphism commutes with differentials."""
 
-        @pytest.mark.parametrize("n", [2, 3])
-        @pytest.mark.parametrize("deg", [-1, 0, 1, 2])
-        def test_chain_map(self, n, deg, dim, layers: ConfigurationLayers, rng):
-            P = layers.OBXsLie
+        @pytest.mark.parametrize("n, extra_degree", [(2, 0), (3, 0), (3, 1)])
+        def test_chain_map(self, n, extra_degree, dim, layers: ConfigurationLayers, rng):
             phi = layers.comodule_morphism
-            R = layers.bar.module.base_ring()
-            Pn = P(n, R)
-            basis = sample_basis(Pn, deg, 10, rng, sphere_nontrivial=True, sphere_dim=dim)
-            if not basis:
-                pytest.skip(f"No P({n}) elements at degree {deg}")
+            basis = _sample_sphere_operations(layers, dim, n, 10, rng, extra_degree=extra_degree)
             for p_elem in basis:
                 phi_dp = phi(p_elem.boundary())
                 d_phi_p = phi(p_elem).boundary()
-                assert phi_dp == d_phi_p, f"φ(dp) ≠ d(φ(p)) at n={n}, deg={deg} for p={p_elem}"
+                assert phi_dp == d_phi_p, (
+                    f"φ(dp) ≠ d(φ(p)) at n={n}, deg={p_elem.degree()} for p={p_elem}"
+                )
 
     class TestOperadMap:
         """φ(p ∘ᵢ q) = φ(p) ∘ᵢ φ(q) — the morphism respects operad composition."""
@@ -1506,20 +1477,11 @@ class TestLayer5_pb_S_ΩBH_Kd:
     class TestEquivariance:
         """γ(p·σ; a₁,...,aₙ) = ε(σ⁻¹; a) · γ(p; a_{σ⁻¹(1)},...,a_{σ⁻¹(n)})."""
 
-        @pytest.mark.parametrize("p_deg", [-1, 0, 1, 2, 3])
-        def test_equivariance_arity2(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        def test_equivariance_arity2(self, dim, layers: ConfigurationLayers, rng):
             pb = layers.pulled_back
             mod = pb.module
-            R = layers.bar.module.base_ring()
-            P = layers.OBXsLie
-            P2 = P(2, R)
-            # Use sample_basis as fast existence probe
-            p_sample = sample_basis(P2, p_deg, 3, rng, sphere_nontrivial=True, sphere_dim=dim)
-            if not p_sample:
-                pytest.skip(f"No sphere-admissible P(2) elements at degree {p_deg}")
-            pool = sample_algebra_pool(mod, k_per_bucket=30, rng=rng, deg_range=range(-1, 4))
-            if len(pool) < 2:
-                pytest.skip("Not enough algebra elements")
+            p_sample = _sample_sphere_operations(layers, dim, 2, 3, rng)
+            pool = _tensor_action_inputs(mod, rng)
             for _ in range(6):
                 inputs = rng.choices(pool, k=2)
                 degrees = [_elem_degree(mod, e) for e in inputs]
@@ -1533,20 +1495,12 @@ class TestLayer5_pb_S_ΩBH_Kd:
                         rhs = koszul * pb.act(p, permuted)
                         assert _as_dict(lhs) == _as_dict(rhs)
 
-        @pytest.mark.parametrize("p_deg", [-2, -1, 0, 1, 2])
-        def test_equivariance_arity3(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        @pytest.mark.parametrize("extra_degree", [0, 1])
+        def test_equivariance_arity3(self, extra_degree, dim, layers: ConfigurationLayers, rng):
             pb = layers.pulled_back
             mod = pb.module
-            R = layers.bar.module.base_ring()
-            P = layers.OBXsLie
-            P3 = P(3, R)
-            # Use sample_basis as fast existence probe instead of materializing full P3 basis
-            p_sample = sample_basis(P3, p_deg, 6, rng, sphere_nontrivial=True, sphere_dim=dim)
-            if not p_sample:
-                pytest.skip(f"No sphere-admissible P(3) elements at degree {p_deg}")
-            pool = sample_algebra_pool(mod, k_per_bucket=30, rng=rng, deg_range=range(-1, 4))
-            if len(pool) < 3:
-                pytest.skip("Not enough algebra elements")
+            p_sample = _sample_sphere_operations(layers, dim, 3, 6, rng, extra_degree=extra_degree)
+            pool = _tensor_action_inputs(mod, rng)
             for _ in range(4):
                 inputs = rng.choices(pool, k=3)
                 degrees = [_elem_degree(mod, e) for e in inputs]
@@ -1560,22 +1514,17 @@ class TestLayer5_pb_S_ΩBH_Kd:
                         rhs = koszul * pb.act(p, permuted)
                         assert _as_dict(lhs) == _as_dict(rhs)
 
-        @pytest.mark.parametrize("p_deg", [-2, -1, 0, 1, 2, 3])
-        def test_equivariance_arity4(self, p_deg, dim, layers: ConfigurationLayers, rng):
+        @pytest.mark.parametrize("extra_degree", [0, 1, 2])
+        def test_equivariance_arity4(self, extra_degree, dim, layers: ConfigurationLayers, rng):
             pb = layers.pulled_back
             mod = pb.module
-            R = layers.bar.module.base_ring()
-            P = layers.OBXsLie
-            P4 = P(4, R)
-            # Use sample_basis as a fast existence probe instead of materializing
-            # the full P4 basis (which is expensive for CobarConstruction at arity 4).
-            p_sample = sample_basis(P4, p_deg, 12, rng, sphere_nontrivial=True, sphere_dim=dim)
-            if not p_sample:
-                pytest.skip(f"No sphere-admissible P(4) elements at degree {p_deg}")
-            pool = sample_algebra_pool(mod, k_per_bucket=30, rng=rng, deg_range=range(-1, 4))
-            if len(pool) < 4:
-                pytest.skip("Not enough algebra elements")
-            for _ in range(4):
+            # The comodule expansion is particularly large in degrees 4 and 5.
+            count, rounds = (2, 1) if dim == 2 and extra_degree > 0 else (12, 4)
+            p_sample = _sample_sphere_operations(
+                layers, dim, 4, count, rng, extra_degree=extra_degree
+            )
+            pool = _tensor_action_inputs(mod, rng)
+            for _ in range(rounds):
                 inputs = rng.choices(pool, k=4)
                 degrees = [_elem_degree(mod, e) for e in inputs]
                 perms = _sample(list(SymmetricGroup(4)), 6, rng)

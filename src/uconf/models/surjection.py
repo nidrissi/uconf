@@ -117,7 +117,8 @@ class SurjectionComponent[E: SurjectionElement](ComponentBase[E]):
             if i > 0 and clean_tuple[i - 1] == p:
                 return None
 
-        if len(set(clean_tuple)) != arity:
+        # The empty word is not a generator of the arity-zero component.
+        if arity == 0 or len(set(clean_tuple)) != arity:
             return None
 
         return clean_tuple

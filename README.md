@@ -96,6 +96,7 @@ sage -python -m uv export --frozen --no-hashes --no-emit-project --group dev -o 
 sage -python -m uv pip install --python "$SAGEPY" -r /tmp/reqs.txt
 sage -python -m uv pip install --python "$SAGEPY" --no-deps -e .
 sage -python -m pytest tests --ignore=tests/test_configuration_model.py
+sage -python -m pytest 'tests/test_configuration_model.py::TestLayer4_S_ΩBH_Kd' -k 'not test_d_squared'
 ```
 
 Run the test suite and Sage doctests:

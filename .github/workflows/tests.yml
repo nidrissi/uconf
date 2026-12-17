@@ -65,11 +65,16 @@ jobs:
                   uv pip install --python "$SAGEPY" --no-deps -e .
 
             - name: Run test suite
-              # test_configuration_model.py is excluded: it is far too expensive
-              # to run on CI hardware. Run it locally when touching that model.
+              # Run the expensive configuration model cases locally. The fast
+              # tensor algebra action tests have a separate step below.
               run: |
                   sage -python -m pytest tests \
                     --ignore=tests/test_configuration_model.py \
                     -n auto --dist loadfile \
                     --durations=15 \
                     --color=yes
+
+            - name: Check configuration model tensor algebra actions
+              run: |
+                  sage -python -m pytest 'tests/test_configuration_model.py::TestLayer4_S_ΩBH_Kd' \
+                    -k 'not test_d_squared' --color=yes

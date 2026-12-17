@@ -42,6 +42,7 @@ from uconf.sampling import (
     sphere_nontrivial_surjection_iter,
 )
 from uconf.wrappers.hadamard_operad import HadamardProduct
+from uconf.wrappers.shifted_cooperad import ShiftedCooperad
 from uconf.wrappers.shifted_operad import ShiftedOperad
 
 
@@ -94,6 +95,20 @@ class TestRandomSurjection:
 
 
 class TestRandomPlanarSurjection:
+    @pytest.mark.parametrize("n, degree", [(2, 3), (3, 1), (3, 2), (4, 2)])
+    def test_ranks_cover_each_word_once(self, n, degree, rng, monkeypatch):
+        expected = {x.support()[0] for x in Surjection(n, QQ).planar_basis_iter(degree)}
+        assert expected
+        ranks = iter(range(len(expected)))
+
+        def choose_rank(stop):
+            assert stop == len(expected)
+            return next(ranks)
+
+        monkeypatch.setattr(rng, "randrange", choose_rank)
+        words = {random_planar_surjection_key(n, degree, rng) for _ in expected}
+        assert words == expected
+
     @pytest.mark.parametrize("n,degree", [(2, 0), (2, 1), (3, 0), (3, 1)])
     def test_planarity(self, n, degree, rng):
         """Generated keys must be planar."""
@@ -152,6 +167,11 @@ class TestRandomSphereAdmissible:
 
 
 class TestRandomLieKey:
+    def test_arity_zero(self, rng):
+        assert random_lie_key(0, rng) is None
+        assert random_lie_element(0, QQ, rng) is None
+        assert sample_basis(Lie(0, QQ), 0, 1, rng) == []
+
     @pytest.mark.parametrize("n", [1, 2, 3, 4])
     def test_valid_key(self, n, rng):
         for _ in range(10):
@@ -249,9 +269,12 @@ class TestSampleOperadBasis:
         assert len(elems) == 2  # exactly 2 basis elems at S(2) deg 1
 
     @pytest.mark.parametrize("degree", [0, -1])
-    def test_dual_keeps_its_parent(self, degree, rng):
+    @pytest.mark.parametrize("cached", [False, True])
+    def test_dual_keeps_its_parent(self, degree, cached, rng):
         parent = SurjectionDual(2, QQ)
         parent.graded_basis.clear_cache()
+        if cached:
+            parent.graded_basis(degree)
         elems = sample_operad_basis(SurjectionDual, 2, degree, 2, QQ, rng)
         assert elems
         assert all(elem.parent() is parent for elem in elems)
@@ -262,6 +285,47 @@ class TestSampleOperadBasis:
         assert elem is not None
         assert elem.parent() is parent
         assert elem.degree() == degree
+
+    @pytest.mark.parametrize(
+        "sequence, arity, degree",
+        [
+            (SurjectionDual, 6, -1),
+            (SurjectionDual, 15, 0),
+            (SurjectionDual, 15, -1),
+            (SurjectionDual, 15, -2),
+            (ShiftedCooperad(SurjectionDual, 1), 6, 4),
+        ],
+    )
+    def test_dual_sampling_avoids_basis_enumeration(
+        self, sequence, arity, degree, rng, monkeypatch
+    ):
+        def unexpected_enumeration(*args):
+            pytest.fail("A single dual sample must not enumerate the full surjection basis")
+
+        parent = sequence(arity, QQ)
+        parent.graded_basis.clear_cache()
+        monkeypatch.setattr(SurjectionDual.Component, "basis_iter", unexpected_enumeration)
+        samples = sample_basis(parent, degree, 2, rng)
+        assert len(samples) == 2
+        # Nested constructions request a single decoration through this path.
+        samples.append(sampling._random_operad_element(parent, degree, rng))
+        assert all(x is not None and x.parent() is parent and x.degree() == degree for x in samples)
+        assert not parent.graded_basis.is_in_cache(degree)
+
+    @pytest.mark.parametrize("sequence", [Surjection, SurjectionDual])
+    def test_empty_surjection_arity(self, sequence, rng):
+        parent = sequence(0, QQ)
+        parent.graded_basis.clear_cache()
+        assert sample_basis(parent, 0, 1, rng) == []
+        assert list(parent.graded_basis(0)) == []
+        assert sample_basis(parent, 0, 1, rng) == []
+        assert sampling._random_operad_element(parent, 0, rng) is None
+
+    @pytest.mark.parametrize("arity, degree", [(1, -1), (2, 1)])
+    def test_dual_empty_degrees(self, arity, degree, rng):
+        parent = SurjectionDual(arity, QQ)
+        assert sample_basis(parent, degree, 1, rng) == []
+        assert sampling._random_operad_element(parent, degree, rng) is None
 
     @pytest.mark.parametrize(
         "operad, degree",
