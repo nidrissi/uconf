@@ -69,6 +69,9 @@ docs = ["myst-parser==5.2.1", "Sphinx==9.1.0"]
 # SageMath remains a published runtime dependency, but local development inherits
 # it from the system installation instead of rebuilding it through uv.
 exclude-dependencies = ["sagemath"]
+# Sphinx 9.1 caps Docutils below the security fixes in 0.23.1. Remove this
+# override once the docs build can use Sphinx 9.2 (Python >=3.13).
+override-dependencies = ["docutils>=0.23.1,<0.24"]
 # Prefer a system Python so `uv venv --system-site-packages` inherits SageMath.
 # Override with `uv venv --python <path>` if Sage uses a non-default interpreter.
 python-preference = "system"
