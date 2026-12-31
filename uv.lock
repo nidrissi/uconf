@@ -117,11 +117,11 @@ wheels = [
 
 [[package]]
 name = "comch"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4d/6c/174bdd0c63fa0a01ba19ca740f7770c3eb4ffcd282619a3da10904bf6b40/comch-0.2.0.tar.gz", hash = "sha256:a857c417512e2b415927f4d1fe195e10ec107ddb3120cc1eb48a6a67788b9010", size = 72724, upload-time = "2026-07-24T11:08:59.961Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c2/48/8930d160436ed2e4d6b8ea85d6efecbbaed86745da59a4e3054fddb98214/comch-0.4.0.tar.gz", hash = "sha256:dcb0bb5b7beb51e29a4d9f63b3c6b2e047d2d450807123d443aad0316af458a4", size = 108973, upload-time = "2026-12-27T04:13:51.655Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7e/39/4af529b9cd4bd4cd65d54977b8671b5c18482e76bb3fdd72bb73a4f84f70/comch-0.2.0-py3-none-any.whl", hash = "sha256:7b9d69ff0ed4976dcf623cf9e510994bc283873af8c9340b35cc1e3e014d3b4b", size = 50954, upload-time = "2026-07-24T11:08:58.649Z" },
+    { url = "https://files.pythonhosted.org/packages/44/1d/f2e0b882c9a5708066af77ddfe334deca50ac0fab3f0619e72628efd91df/comch-0.4.0-py3-none-any.whl", hash = "sha256:a559fea5acb9a5cf7709842cd1eb699ee686ed31985ba6d0511acc1324617d0e", size = 58108, upload-time = "2026-12-27T04:13:50.397Z" },
 ]
 
 [[package]]
@@ -675,7 +675,7 @@ requires-dist = [{ name = "sagemath", specifier = ">=10.7" }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "comch", specifier = "==0.2.0" },
+    { name = "comch", specifier = "==0.4.0" },
     { name = "pyright", specifier = "==1.1.414" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
